@@ -44,4 +44,3 @@ export {
   upsertProduct,
   upsertSubscription,
 } from "./services";
-export { router } from "./router";

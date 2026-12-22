@@ -18,7 +18,7 @@ interface PageLink {
 
 function links(path: string): PageLink[] {
   return [
-    { page: "overview", label: "Overview", href: `${path}/` },
+    { page: "overview", label: "Overview", href: path || "/" },
     { page: "payments", label: "Payments", href: `${path}/payments` },
     { page: "subscriptions", label: "Subscriptions", href: `${path}/subscriptions` },
     { page: "customers", label: "Customers", href: `${path}/customers` },
