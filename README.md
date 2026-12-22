@@ -29,6 +29,9 @@ refunds, payouts and events have one row per `vendor` and `vendorId`.
 
 ## The `index.ts` edits
 
+The `configure` call goes in the app's `setup/packages.ts`, which every process runs: the web server, the job
+worker and tests. The routes go in `index.ts`.
+
 ```ts
 import * as billing from "@elements/billing";
 import { router as billingRouter } from "@elements/billing/router";
