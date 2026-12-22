@@ -1,4 +1,4 @@
-export { configure, BillingHooks, BillingOptions } from "./configure";
+export { authorize, configure, BillingHooks, BillingOptions } from "./configure";
 export * from "./models";
 export {
   customersPage,
