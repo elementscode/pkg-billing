@@ -1,0 +1,89 @@
+import { CheckoutRequest, Payment, Payout, Refund, Subscription } from "./models";
+
+/**
+ * Plain values from the app's config.jsoc, passed as `config.billing`.
+ */
+export interface BillingOptions {
+  /** The path the app mounts `router` at. Links in the pages start with it. */
+  path?: string;
+
+  /** The currency of a price or a payment recorded without one. */
+  currency?: string;
+}
+
+/**
+ * Functions the app passes to billing. A name starting with `on` is an
+ * event billing reports. Billing calls it inside the `db.tx()` that writes
+ * the row, so what the hook writes commits with the row, and a hook that
+ * throws rolls the row back. A plain verb is a function the app supplies.
+ */
+export interface BillingHooks {
+  /** A payment was recorded for the first time, with its fee and net set. */
+  onPaid?: (payment: Payment) => void | Promise<void>;
+
+  /** A refund was recorded for the first time. payment is the one refunded. */
+  onRefunded?: (refund: Refund, payment: Payment) => void | Promise<void>;
+
+  /** A payout to the bank was recorded for the first time. */
+  onPayout?: (payout: Payout) => void | Promise<void>;
+
+  /** A subscription was added, or its status, price or dates changed. */
+  onSubscriptionChanged?: (subscription: Subscription) => void | Promise<void>;
+
+  /**
+   * Decides whether the current session may use billing's pages. It throws
+   * to refuse. Every page of billing calls it first. With no `authorize`
+   * passed, they refuse.
+   */
+  authorize?: () => void;
+
+  /**
+   * Starts a checkout for a price and a customer and returns the URL to
+   * send the buyer to. A vendor package supplies it, such as `checkout`
+   * from @elements/billing-stripe.
+   */
+  checkout?: (request: CheckoutRequest) => Promise<string>;
+}
+
+const DEFAULTS: Required<BillingOptions> = {
+  path: "/billing",
+  currency: "usd",
+};
+
+let options: Required<BillingOptions> = DEFAULTS;
+
+let hooks: BillingHooks = {};
+
+/**
+ * Sets billing's options and hooks. Call it in the app's index.ts before
+ * `app.start(config)`.
+ *
+ * @server
+ */
+export function configure(opts?: BillingOptions, fns?: BillingHooks): void {
+  options = { ...DEFAULTS, ...opts };
+  hooks = { ...fns };
+}
+
+/** @server */
+export function billingOptions(): Required<BillingOptions> {
+  return options;
+}
+
+/** @server */
+export function billingHooks(): BillingHooks {
+  return hooks;
+}
+
+/**
+ * Throws unless the app's `authorize` hook allows the current session.
+ *
+ * @server
+ */
+export function authorize(): void {
+  if (!hooks.authorize) {
+    throw new Error("@elements/billing: pass an authorize function to billing.configure() to allow access.");
+  }
+
+  hooks.authorize();
+}

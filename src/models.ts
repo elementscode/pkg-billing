@@ -1,0 +1,285 @@
+export type ProductKind = "one_time" | "recurring";
+
+export type PriceInterval = "month" | "year";
+
+/** Something the business sells. */
+export interface Product {
+  id: string;
+  name: string;
+  kind: ProductKind;
+  active: boolean;
+  vendor: string;
+  vendorId: string;
+}
+
+/** What a product costs. interval is null for a price paid once. */
+export interface Price {
+  id: string;
+  productId: string;
+  amountCents: number;
+  currency: string;
+  interval: PriceInterval | null;
+  active: boolean;
+  vendor: string;
+  vendorId: string;
+}
+
+/** A price with the name of its product, for a list. */
+export interface PriceWithProduct extends Price {
+  productName: string;
+}
+
+/**
+ * Who pays. userId is the app's own id for the person, filled by the app.
+ * It is null for a customer the app has not matched to a user.
+ */
+export interface Customer {
+  id: string;
+  email: string;
+  name: string;
+  userId: string | null;
+  vendor: string;
+  vendorId: string;
+}
+
+/** A customer with what they have paid, for a list. */
+export interface CustomerWithTotals extends Customer {
+  payments: number;
+  grossCents: number;
+}
+
+export interface Subscription {
+  id: string;
+  customerId: string;
+  priceId: string | null;
+  status: string;
+  currentPeriodEnd: Date | null;
+  canceledAt: Date | null;
+  vendor: string;
+  vendorId: string;
+}
+
+/** A subscription with its customer, product and price, for a list. */
+export interface SubscriptionWithDetails extends Subscription {
+  customerEmail: string;
+  customerName: string;
+  productName: string;
+  amountCents: number;
+  currency: string;
+  interval: PriceInterval | null;
+}
+
+/**
+ * Money received. grossCents is what the buyer paid, tax included. feeCents
+ * is what the vendor kept. netCents is gross less fee, the amount that
+ * reaches the bank. status is "succeeded", then "partially_refunded" or
+ * "refunded" once refunds are recorded.
+ */
+export interface Payment {
+  id: string;
+  customerId: string | null;
+  subscriptionId: string | null;
+  occurredAt: Date;
+  grossCents: number;
+  feeCents: number;
+  taxCents: number;
+  netCents: number;
+  currency: string;
+  description: string;
+  vendor: string;
+  vendorId: string;
+  status: string;
+}
+
+/** A payment with its customer, for a list. */
+export interface PaymentWithCustomer extends Payment {
+  customerEmail: string;
+  customerName: string;
+}
+
+export interface Refund {
+  id: string;
+  paymentId: string;
+  occurredAt: Date;
+  amountCents: number;
+  feeRefundedCents: number;
+  vendor: string;
+  vendorId: string;
+}
+
+/**
+ * Money the vendor sent to the bank. arrivalOn is a calendar day,
+ * "2026-12-14", or null when the vendor gave none.
+ */
+export interface Payout {
+  id: string;
+  occurredAt: Date;
+  arrivalOn: string | null;
+  amountCents: number;
+  currency: string;
+  vendor: string;
+  vendorId: string;
+  status: string;
+}
+
+/**
+ * A product to add or change. With an id, that row is changed. Otherwise
+ * the row with the same vendor and vendorId is changed, and a new row is
+ * added when there is none.
+ */
+export interface ProductInput {
+  id?: string;
+  name: string;
+  kind?: ProductKind;
+  active?: boolean;
+  vendor?: string;
+  vendorId?: string;
+}
+
+/** A price to add or change, found the same way as a product. */
+export interface PriceInput {
+  id?: string;
+  productId: string;
+  amountCents: number;
+  currency?: string;
+  interval?: PriceInterval | null;
+  active?: boolean;
+  vendor?: string;
+  vendorId?: string;
+}
+
+/**
+ * A customer to add or change. With an id, that row is changed, which is
+ * how a vendor package puts its own id on a customer the app made. Otherwise
+ * the row with the same vendor and vendorId is changed, then the row with
+ * the same userId, and a new row is added when there is none. A userId that
+ * is left out keeps the one the row has.
+ */
+export interface CustomerInput {
+  id?: string;
+  email?: string;
+  name?: string;
+  userId?: string | null;
+  vendor?: string;
+  vendorId?: string;
+}
+
+/** A subscription to add or change, found by id or by vendor and vendorId. */
+export interface SubscriptionInput {
+  id?: string;
+  customerId: string;
+  priceId?: string | null;
+  status: string;
+  currentPeriodEnd?: Date | null;
+  canceledAt?: Date | null;
+  vendor?: string;
+  vendorId?: string;
+}
+
+/**
+ * A payment that was paid, to record once. feeCents is what the vendor
+ * kept and must be known when the payment is recorded, because onPaid is
+ * called with it. netCents is gross less fee when left out.
+ */
+export interface PaymentInput {
+  vendor: string;
+  vendorId: string;
+  customerId?: string | null;
+  subscriptionId?: string | null;
+  occurredAt?: Date;
+  grossCents: number;
+  feeCents?: number;
+  taxCents?: number;
+  netCents?: number;
+  currency?: string;
+  description?: string;
+}
+
+/** A refund of a recorded payment, to record once. */
+export interface RefundInput {
+  vendor: string;
+  vendorId: string;
+  paymentId: string;
+  occurredAt?: Date;
+  amountCents: number;
+  feeRefundedCents?: number;
+}
+
+/** A payout to the bank, to record once. arrivalOn is "2026-12-14". */
+export interface PayoutInput {
+  vendor: string;
+  vendorId: string;
+  occurredAt?: Date;
+  arrivalOn?: string | null;
+  amountCents: number;
+  currency?: string;
+  status?: string;
+}
+
+/**
+ * What a record function returns: the row, and whether this call added it.
+ * isNew is false when the vendor record was seen before. Nothing was
+ * changed then and no hook was called.
+ */
+export interface Recorded<T> {
+  record: T;
+  isNew: boolean;
+}
+
+/**
+ * What the app's checkout function is given: the price to sell, its
+ * product, and the customer who buys. It returns the URL to send the buyer
+ * to. successUrl and cancelUrl are where the buyer lands afterwards.
+ */
+export interface CheckoutRequest {
+  price: Price;
+  product: Product;
+  customer: Customer;
+  quantity?: number;
+  successUrl?: string;
+  cancelUrl?: string;
+}
+
+/** Who is buying, as the app knows them. */
+export interface Buyer {
+  userId?: string;
+  email: string;
+  name?: string;
+}
+
+/** Where to send the buyer after a checkout. */
+export interface CheckoutUrls {
+  quantity?: number;
+  successUrl?: string;
+  cancelUrl?: string;
+}
+
+/** Recurring revenue per month from the subscriptions that are being paid. */
+export interface RecurringRevenue {
+  monthlyCents: number;
+  subscriptions: number;
+  currency: string;
+}
+
+/** The payments and refunds of one month. month is "2026-12". */
+export interface MonthOfPayments {
+  month: string;
+  payments: number;
+  grossCents: number;
+  feeCents: number;
+  netCents: number;
+  refundedCents: number;
+}
+
+/**
+ * Money is whole cents, as an integer, wherever it is stored, sent or added
+ * up. Dollars exist only where an amount is drawn on screen.
+ */
+export function toDollars(cents: number): number {
+  return cents / 100;
+}
+
+/** A subscription in one of these states is being paid for. */
+export function isPaying(status: string): boolean {
+  return status === "active" || status === "trialing" || status === "past_due";
+}

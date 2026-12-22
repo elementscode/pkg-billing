@@ -1,0 +1,178 @@
+import { test, equal } from "@elements/app";
+import { configure } from "./configure";
+import { Payment, Refund, Subscription } from "./models";
+import {
+  findCustomer,
+  listPayments,
+  listPayouts,
+  listRefunds,
+  monthlyRecurringRevenue,
+  paymentsByMonth,
+  recordEvent,
+  recordPayment,
+  recordPayout,
+  recordRefund,
+  startCheckout,
+  subscriptionOf,
+  upsertCustomer,
+  upsertPrice,
+  upsertProduct,
+  upsertSubscription,
+} from "./services";
+
+const PAID = {
+  vendor: "testpay",
+  vendorId: "pay_1",
+  occurredAt: new Date("2026-11-03T12:00:00Z"),
+  grossCents: 5000,
+  feeCents: 175,
+  description: "Team plan",
+};
+
+test("billing", () => {
+  test("recordPayment sets net from gross and fee and calls onPaid once", async () => {
+    const paid: Payment[] = [];
+
+    configure({}, { onPaid: (payment) => { paid.push(payment); } });
+
+    const first = await recordPayment(PAID);
+    const again = await recordPayment({ ...PAID, grossCents: 9999 });
+
+    equal(first.isNew, true);
+    equal(again.isNew, false);
+    equal(again.record.id, first.record.id);
+    equal(again.record.grossCents, 5000);
+    equal(first.record.netCents, 4825);
+    equal(paid.length, 1);
+    equal(paid[0].feeCents, 175);
+    equal(listPayments().length, 1);
+  });
+
+  test("recordRefund marks the payment and calls onRefunded with both, once", async () => {
+    const seen: { refund: Refund; payment: Payment }[] = [];
+
+    configure({}, { onRefunded: (refund, payment) => { seen.push({ refund, payment }); } });
+
+    const payment = (await recordPayment(PAID)).record;
+    const part = { vendor: "testpay", vendorId: "re_1", paymentId: payment.id, amountCents: 2000 };
+
+    await recordRefund(part);
+    await recordRefund(part);
+
+    equal(seen.length, 1);
+    equal(seen[0].payment.status, "partially_refunded");
+    equal(listRefunds(payment.id).length, 1);
+
+    await recordRefund({ vendor: "testpay", vendorId: "re_2", paymentId: payment.id, amountCents: 3000 });
+
+    equal(seen[1].payment.status, "refunded");
+  });
+
+  test("recordPayout is recorded once and keeps its arrival day", async () => {
+    let calls = 0;
+
+    configure({}, { onPayout: () => { calls += 1; } });
+
+    const payout = { vendor: "testpay", vendorId: "po_1", amountCents: 4825, arrivalOn: "2026-11-05" };
+
+    await recordPayout(payout);
+    await recordPayout(payout);
+
+    equal(calls, 1);
+    equal(listPayouts().length, 1);
+    equal(listPayouts()[0].arrivalOn, "2026-11-05");
+  });
+
+  test("upsertCustomer keeps one row per vendor id and keeps the userId", () => {
+    const first = upsertCustomer({ vendor: "testpay", vendorId: "cus_1", email: "ada@example.com", userId: "u1" });
+    const second = upsertCustomer({ vendor: "testpay", vendorId: "cus_1", email: "ada@example.org" });
+
+    equal(second.id, first.id);
+    equal(second.email, "ada@example.org");
+    equal(second.userId, "u1");
+  });
+
+  test("upsertCustomer with an id puts a vendor id on a customer the app made", () => {
+    const made = upsertCustomer({ email: "ada@example.com", userId: "u1" });
+
+    upsertCustomer({ id: made.id, vendor: "testpay", vendorId: "cus_9" });
+
+    equal(findCustomer(made.id).vendorId, "cus_9");
+    equal(findCustomer(made.id).email, "ada@example.com");
+  });
+
+  test("subscriptions report changes, and recurring revenue counts a year as a twelfth", async () => {
+    const changes: Subscription[] = [];
+
+    configure({}, { onSubscriptionChanged: (subscription) => { changes.push(subscription); } });
+
+    const product = upsertProduct({ name: "Team", kind: "recurring" });
+    const monthly = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+    const yearly = upsertPrice({ productId: product.id, amountCents: 48000, interval: "year" });
+    const ada = upsertCustomer({ email: "ada@example.com", userId: "u1" });
+    const bob = upsertCustomer({ email: "bob@example.com", userId: "u2" });
+
+    const sub = { customerId: ada.id, priceId: monthly.id, status: "active", vendor: "testpay", vendorId: "sub_1" };
+
+    await upsertSubscription(sub);
+    await upsertSubscription(sub);
+    await upsertSubscription({ customerId: bob.id, priceId: yearly.id, status: "active", vendor: "testpay", vendorId: "sub_2" });
+
+    equal(changes.length, 2);
+    equal(monthlyRecurringRevenue().monthlyCents, 9000);
+    equal(monthlyRecurringRevenue().subscriptions, 2);
+    equal(subscriptionOf("u1")?.status, "active");
+    equal(subscriptionOf("nobody"), undefined);
+
+    await upsertSubscription({ ...sub, status: "canceled", canceledAt: new Date("2026-12-01T00:00:00Z") });
+
+    equal(changes.length, 3);
+    equal(changes[2].status, "canceled");
+    equal(monthlyRecurringRevenue().monthlyCents, 4000);
+  });
+
+  test("paymentsByMonth has a row for every month, with zeros where nothing was paid", async () => {
+    configure();
+
+    const payment = (await recordPayment(PAID)).record;
+
+    await recordPayment({ ...PAID, vendorId: "pay_2", occurredAt: new Date("2026-11-20T12:00:00Z") });
+    await recordRefund({
+      vendor: "testpay",
+      vendorId: "re_1",
+      paymentId: payment.id,
+      amountCents: 1000,
+      occurredAt: new Date("2026-12-02T12:00:00Z"),
+    });
+
+    const months = paymentsByMonth(3, new Date("2026-12-15T12:00:00Z"));
+
+    equal(months.map((each) => each.month), ["2026-10", "2026-11", "2026-12"]);
+    equal(months[0].grossCents, 0);
+    equal(months[1].payments, 2);
+    equal(months[1].grossCents, 10000);
+    equal(months[1].netCents, 9650);
+    equal(months[2].refundedCents, 1000);
+  });
+
+  test("recordEvent is true the first time an event is seen", () => {
+    equal(recordEvent("testpay", "evt_1", "charge.succeeded"), true);
+    equal(recordEvent("testpay", "evt_1", "charge.succeeded"), false);
+  });
+
+  test("startCheckout gives the checkout hook the price, product and customer", async () => {
+    configure({}, {
+      checkout: async (request) => {
+        return `https://pay.example.com/${request.product.name}/${request.price.amountCents}/${request.customer.userId}`;
+      },
+    });
+
+    const product = upsertProduct({ name: "Team", kind: "recurring" });
+    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+
+    equal(
+      await startCheckout(price.id, { userId: "u1", email: "ada@example.com" }),
+      "https://pay.example.com/Team/5000/u1",
+    );
+  });
+});
