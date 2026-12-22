@@ -9,7 +9,7 @@ import subscriptions from "./pages/subscriptions";
 /**
  * Billing's pages. The app mounts it at the path it passed to configure:
  *
- *   app.route("/billing/*", billingRouter);
+ *   app.route("/billing/*", billing.router);
  *
  * @server
  */
