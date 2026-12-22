@@ -1,19 +1,20 @@
-import "./style.css";
-import { SubscriptionsViewData } from "../../models";
-import { BillingNav } from "../../templates/billing-nav";
-import { SubscriptionsView } from "../../templates/subscriptions-view";
+import type { SubscriptionsData } from "./index";
+import { SubscriptionList } from "../../templates/subscription-list";
 
-<html lang="en" (
-  data: SubscriptionsViewData,
+/**
+ * The whole content of billing's subscriptions page. data is what the page's load
+ * function returns.
+ */
+<Subscriptions (
+  data: SubscriptionsData,
 )>
-  <head>
-    <title>Subscriptions</title>
-    <meta name="description" content="Every subscription, with its customer, price and status.">
-  </head>
-  <body>
-    <main class="container stack is-xl">
-      <BillingNav path={data.path} active="subscriptions" />
-      <SubscriptionsView {data} />
-    </main>
-  </body>
-</html>
+  <div class="billing-subscriptions stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Billing</p>
+      <h1>Subscriptions</h1>
+      <p class="lede">Every subscription, with its customer, price and status.</p>
+    </header>
+
+    <SubscriptionList subscriptions={data.subscriptions} path={data.path} />
+  </div>
+</Subscriptions>

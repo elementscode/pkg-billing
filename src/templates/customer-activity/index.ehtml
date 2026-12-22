@@ -1,0 +1,64 @@
+import "../payment-list/style.css";
+import { Badge } from "@elements/ui/badge";
+import { Empty } from "@elements/ui/empty";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { day, money, statusLook, statusName } from "../../format";
+import { CustomerActivity } from "../../models";
+
+/* A refund has no status of its own, so its badge says what it is. */
+function label(each: CustomerActivity): string {
+  if (each.kind === "refund") {
+    return "Refund";
+  }
+
+  return statusName(each.status);
+}
+
+function look(each: CustomerActivity): "success" | "warning" | "danger" | "neutral" {
+  if (each.kind === "refund") {
+    return "neutral";
+  }
+
+  return statusLook(each.status);
+}
+
+/**
+ * The payments and refunds of one customer as a table, in the order given:
+ * the day, what for, and the gross, fee and net amounts. A refund's amounts
+ * are negative.
+ */
+<CustomerActivityList (
+  activity: CustomerActivity[],
+)>
+  <Empty e:if={activity.length === 0} variant="outline" class="flex-none"
+         title="No payments yet." description="A payment appears here when the payment vendor reports it." />
+  <Table e:if={activity.length > 0} label="Payments and refunds" class="billing-customer-activity">
+    <table>
+      <thead>
+        <tr>
+          <TableHead>Day</TableHead>
+          <TableHead>Description</TableHead>
+          <TableHead>Kind</TableHead>
+          <TableHead align="end">Gross</TableHead>
+          <TableHead align="end">Fee</TableHead>
+          <TableHead align="end">Net</TableHead>
+        </tr>
+      </thead>
+      <tbody>
+        <tr e:for={each of activity}>
+          <TableCell>{day(each.occurredAt)}</TableCell>
+          <TableCell>
+            {each.description}
+            <span class="billing-payment-id">{each.vendorId}</span>
+          </TableCell>
+          <TableCell>
+            <Badge variant={look(each)}>{label(each)}</Badge>
+          </TableCell>
+          <TableCell align="end">{money(each.grossCents, each.currency)}</TableCell>
+          <TableCell align="end">{money(each.feeCents, each.currency)}</TableCell>
+          <TableCell align="end">{money(each.netCents, each.currency)}</TableCell>
+        </tr>
+      </tbody>
+    </table>
+  </Table>
+</CustomerActivityList>

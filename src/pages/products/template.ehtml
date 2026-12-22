@@ -1,19 +1,20 @@
-import "./style.css";
-import { ProductsViewData } from "../../models";
-import { BillingNav } from "../../templates/billing-nav";
-import { ProductsView } from "../../templates/products-view";
+import type { ProductsData } from "./index";
+import { ProductList } from "../../templates/product-list";
 
-<html lang="en" (
-  data: ProductsViewData,
+/**
+ * The whole content of billing's products page. data is what the page's load
+ * function returns.
+ */
+<Products (
+  data: ProductsData,
 )>
-  <head>
-    <title>Products</title>
-    <meta name="description" content="What the business sells, and each price.">
-  </head>
-  <body>
-    <main class="container stack is-xl">
-      <BillingNav path={data.path} active="products" />
-      <ProductsView {data} />
-    </main>
-  </body>
-</html>
+  <div class="billing-products stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Billing</p>
+      <h1>Products</h1>
+      <p class="lede">What the business sells, and each price.</p>
+    </header>
+
+    <ProductList products={data.products} prices={data.prices} path={data.path} />
+  </div>
+</Products>

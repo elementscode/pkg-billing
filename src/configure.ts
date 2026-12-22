@@ -5,7 +5,7 @@ import { BillingAction, CheckoutRequest, Payment, Payout, Refund, Subscription }
  * Plain values from the app's config.jsoc, passed as `config.billing`.
  */
 export interface BillingOptions {
-  /** The path the app mounts `router` at. Links in the pages start with it. */
+  /** The path the app routes the overview page at. Links in the pages start with it. */
   path?: string;
 
   /** The currency of a price or a payment recorded without one. */
@@ -33,8 +33,8 @@ export interface BillingHooks {
 
   /**
    * Decides whether the current session may take an action in billing. It
-   * is given the action and throws to refuse. Every page function of
-   * billing calls it first with `BillingAction.Read`, and a vendor
+   * is given the action and throws to refuse. Every page's load function
+   * calls it first with `BillingAction.Read`, and a vendor
    * package's import calls it with `BillingAction.Import`. With no
    * `authorize` passed, they refuse.
    */

@@ -1,19 +1,20 @@
-import "./style.css";
-import { PayoutsViewData } from "../../models";
-import { BillingNav } from "../../templates/billing-nav";
-import { PayoutsView } from "../../templates/payouts-view";
+import type { PayoutsData } from "./index";
+import { PayoutList } from "../../templates/payout-list";
 
-<html lang="en" (
-  data: PayoutsViewData,
+/**
+ * The whole content of billing's payouts page. data is what the page's load
+ * function returns.
+ */
+<Payouts (
+  data: PayoutsData,
 )>
-  <head>
-    <title>Payouts</title>
-    <meta name="description" content="Money the payment vendor sent to the bank.">
-  </head>
-  <body>
-    <main class="container stack is-xl">
-      <BillingNav path={data.path} active="payouts" />
-      <PayoutsView {data} />
-    </main>
-  </body>
-</html>
+  <div class="billing-payouts stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Billing</p>
+      <h1>Payouts</h1>
+      <p class="lede">Money the payment vendor sent to the bank.</p>
+    </header>
+
+    <PayoutList payouts={data.payouts} path={data.path} />
+  </div>
+</Payouts>

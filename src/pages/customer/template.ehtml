@@ -1,0 +1,50 @@
+import type { CustomerData } from "./index";
+import { day } from "../../format";
+import { CustomerActivityList } from "../../templates/customer-activity";
+import { CustomerLifetimeSummary } from "../../templates/customer-lifetime";
+import { CustomerSubscriptions } from "../../templates/customer-subscriptions";
+
+/* The heading is the name, or the email of a customer with no name. */
+function heading(data: CustomerData): string {
+  return data.customer.name || data.customer.email || "Customer";
+}
+
+/* The line under the heading: the email, unless it is the heading, and the
+   day the customer began. */
+function lede(data: CustomerData): string {
+  const since = `Customer since ${day(data.since)}`;
+
+  if (!data.customer.name || !data.customer.email) {
+    return since;
+  }
+
+  return `${data.customer.email} · ${since}`;
+}
+
+/**
+ * The whole content of billing's customer page. data is what the page's
+ * load function returns.
+ */
+<Customer (
+  data: CustomerData,
+)>
+  <div class="billing-customer stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow"><a href={`${data.path}/customers`}>Customers</a></p>
+      <h1>{heading(data)}</h1>
+      <p class="lede">{lede(data)}</p>
+    </header>
+
+    <CustomerLifetimeSummary lifetime={data.lifetime} currency={data.currency} />
+
+    <section class="stack is-md">
+      <h2>Subscriptions</h2>
+      <CustomerSubscriptions subscriptions={data.subscriptions} />
+    </section>
+
+    <section class="stack is-md">
+      <h2>Payments and refunds</h2>
+      <CustomerActivityList activity={data.activity} />
+    </section>
+  </div>
+</Customer>

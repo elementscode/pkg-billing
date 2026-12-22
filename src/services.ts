@@ -4,6 +4,7 @@ import {
   Buyer,
   CheckoutUrls,
   Customer,
+  CustomerActivity,
   CustomerInput,
   CustomerWithTotals,
   MonthOfPayments,
@@ -345,6 +346,86 @@ export function findCustomer(id: string): Customer {
 }
 
 /**
+ * When a customer began: the earliest of the start of their subscriptions,
+ * their payments and the day their row was added. A row added by an import
+ * is newer than the customer, so the row's own day is only the last resort.
+ * Throws a NotFoundError when no customer has the id.
+ *
+ * @server
+ */
+export function customerSince(id: string): Date {
+  const row = db.query<{ since: Date }>`
+    select
+      least(
+        c.createdAt,
+        (select min(s.startedAt) from billing.subscriptions s where s.customerId = c.id),
+        (select min(p.occurredAt) from billing.payments p where p.customerId = c.id)
+      ) as since
+    from billing.customers c
+    where c.id = ${id}
+  `.firstOrThrow(new NotFoundError("No customer has that id."));
+
+  return row.since;
+}
+
+/**
+ * Every payment and refund of a customer as one list, the newest first. A
+ * refund's amounts are negative: grossCents is what went back to the
+ * customer, feeCents is the part of the fee the vendor gave back, and
+ * netCents is what left the bank.
+ *
+ * @server
+ */
+export function listCustomerActivity(customerId: string): CustomerActivity[] {
+  return db.query<CustomerActivity>`
+    select
+      a.kind,
+      a.id,
+      a.occurredAt,
+      a.description,
+      a.status,
+      a.grossCents::float8 as grossCents,
+      a.feeCents::float8 as feeCents,
+      a.netCents::float8 as netCents,
+      a.currency,
+      a.vendorId
+    from (
+      select
+        'payment' as kind,
+        p.id,
+        p.occurredAt,
+        p.description,
+        p.status,
+        p.grossCents,
+        p.feeCents,
+        p.netCents,
+        p.currency,
+        p.vendorId
+      from billing.payments p
+      where p.customerId = ${customerId}
+
+      union all
+
+      select
+        'refund' as kind,
+        r.id,
+        r.occurredAt,
+        p.description,
+        '' as status,
+        -r.amountCents as grossCents,
+        -r.feeRefundedCents as feeCents,
+        r.feeRefundedCents - r.amountCents as netCents,
+        p.currency,
+        r.vendorId
+      from billing.refunds r
+      join billing.payments p on p.id = r.paymentId
+      where p.customerId = ${customerId}
+    ) a
+    order by a.occurredAt desc, a.id desc
+  `.all();
+}
+
+/**
  * The customer a vendor knows by vendorId, or undefined.
  *
  * @server
@@ -439,11 +520,13 @@ export function upsertCustomer(input: CustomerInput): Customer {
 
 /**
  * Every subscription with its customer, product and price, the newest
- * first.
+ * first. With a customerId, the subscriptions of that customer.
  *
  * @server
  */
-export function listSubscriptions(): SubscriptionWithDetails[] {
+export function listSubscriptions(customerId?: string): SubscriptionWithDetails[] {
+  const ofCustomer = customerId ? sql`where s.customerId = ${customerId}` : sql``;
+
   return db.query<SubscriptionWithDetails>`
     select
       s.id,
@@ -468,6 +551,7 @@ export function listSubscriptions(): SubscriptionWithDetails[] {
     join billing.customers c on c.id = s.customerId
     left join billing.prices p on p.id = s.priceId
     left join billing.products pr on pr.id = p.productId
+    ${ofCustomer}
     order by s.id desc
   `.all();
 }

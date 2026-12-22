@@ -1,0 +1,37 @@
+import "../revenue-summary/style.css";
+import { Card, CardContent } from "@elements/ui/card";
+import { money } from "../../format";
+import { CustomerLifetime } from "../../models";
+
+/**
+ * Three figures for one customer: what they have paid in all, what was
+ * refunded, and paid less refunded.
+ */
+<CustomerLifetimeSummary (
+  lifetime: CustomerLifetime,
+  currency: string = "usd",
+)>
+  <div class="billing-revenue-summary">
+    <Card>
+      <CardContent class="stack is-xs">
+        <p class="eyebrow">Paid</p>
+        <p class="billing-revenue-figure">{money(lifetime.paidCents, currency)}</p>
+        <p class="billing-revenue-note">Every payment, before fees</p>
+      </CardContent>
+    </Card>
+    <Card>
+      <CardContent class="stack is-xs">
+        <p class="eyebrow">Refunded</p>
+        <p class="billing-revenue-figure">{money(lifetime.refundedCents, currency)}</p>
+        <p class="billing-revenue-note">Sent back to the customer</p>
+      </CardContent>
+    </Card>
+    <Card>
+      <CardContent class="stack is-xs">
+        <p class="eyebrow">Net</p>
+        <p class="billing-revenue-figure">{money(lifetime.netCents, currency)}</p>
+        <p class="billing-revenue-note">Paid less refunded</p>
+      </CardContent>
+    </Card>
+  </div>
+</CustomerLifetimeSummary>

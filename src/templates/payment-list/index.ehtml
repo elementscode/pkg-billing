@@ -11,7 +11,7 @@ function payer(payment: PaymentWithCustomer): string {
 
 /**
  * Payments as a table: the day, who paid, what for, and the gross, fee and
- * net amounts. `path` is where the app mounted billing's router.
+ * net amounts. `path` is the billing path from the app's config.
  */
 <PaymentList (
   payments: PaymentWithCustomer[],

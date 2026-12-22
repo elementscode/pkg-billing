@@ -1,19 +1,38 @@
-import "./style.css";
-import { OverviewViewData } from "../../models";
-import { BillingNav } from "../../templates/billing-nav";
-import { OverviewView } from "../../templates/overview-view";
+import type { OverviewData } from "./index";
+import { Card, CardContent } from "@elements/ui/card";
+import { PaymentList } from "../../templates/payment-list";
+import { RevenueChart } from "../../templates/revenue-chart";
+import { RevenueSummary } from "../../templates/revenue-summary";
 
-<html lang="en" (
-  data: OverviewViewData,
+/**
+ * The whole content of billing's overview page. data is what the page's load
+ * function returns.
+ */
+<Overview (
+  data: OverviewData,
 )>
-  <head>
-    <title>Billing</title>
-    <meta name="description" content="Recurring revenue, payments by month and the latest payments.">
-  </head>
-  <body>
-    <main class="container stack is-xl">
-      <BillingNav path={data.path} active="overview" />
-      <OverviewView {data} />
-    </main>
-  </body>
-</html>
+  <div class="billing-overview stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Billing</p>
+      <h1>Billing</h1>
+      <p class="lede">Recurring revenue, payments by month and the latest payments.</p>
+    </header>
+
+    <RevenueSummary revenue={data.revenue} months={data.months} />
+
+    <Card title="Payments by month">
+      <CardContent>
+        <RevenueChart months={data.months} currency={data.revenue.currency} />
+      </CardContent>
+    </Card>
+
+    <section class="stack is-md">
+      <div class="cluster is-lg justify-between items-end">
+        <h2>Recent payments</h2>
+        <a class="link-action" href={`${data.path}/payments`}>All payments</a>
+      </div>
+
+      <PaymentList payments={data.payments} path={data.path} />
+    </section>
+  </div>
+</Overview>

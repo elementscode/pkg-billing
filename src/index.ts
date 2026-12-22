@@ -1,14 +1,7 @@
 export { authorize, configure, BillingHooks, BillingOptions } from "./configure";
 export * from "./models";
 export {
-  customersPage,
-  overviewPage,
-  paymentsPage,
-  payoutsPage,
-  productsPage,
-  subscriptionsPage,
-} from "./pages";
-export {
+  customerSince,
   findCustomer,
   findCustomerByUserId,
   findCustomerByVendorId,
@@ -24,6 +17,7 @@ export {
   findRefundByVendorId,
   findSubscription,
   findSubscriptionByVendorId,
+  listCustomerActivity,
   listCustomers,
   listPayments,
   listPayouts,

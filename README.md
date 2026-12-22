@@ -44,11 +44,11 @@ refunds, payouts and events have one row per `vendor` and `vendorId`.
 ## The `index.ts` edits
 
 The `configure` call goes in the app's `setup/packages.ts`, which every process runs: the web server, the job
-worker and tests. The routes go in `index.ts`.
+worker and tests. The routes go in `index.ts`, one for each page the app
+shows. "Pages" below has the two files of an app page.
 
 ```ts
 import * as billing from "@elements/billing";
-import { router as billingRouter } from "@elements/billing/router";
 import { checkout } from "@elements/billing-stripe";
 
 billing.configure(config.billing, {
@@ -81,7 +81,16 @@ billing.configure(config.billing, {
   },
 });
 
-app.route("/billing/*", billingRouter);
+```
+
+```ts index.ts
+import billingOverview from "#app/pages/billing/overview";
+import billingCustomers from "#app/pages/billing/customers";
+import billingCustomer from "#app/pages/billing/customer";
+
+app.route("/billing", billingOverview);
+app.route("/billing/customers", billingCustomers);
+app.route("/billing/customers/:id", billingCustomer);
 ```
 
 ```jsoc config.jsoc
@@ -97,7 +106,7 @@ billing: {
 function configure(opts?: BillingOptions, hooks?: BillingHooks): void;
 
 interface BillingOptions {
-  path?: string;     // where the app mounts the router, "/billing" by default
+  path?: string;     // where the app routes the overview page, "/billing" by default
   currency?: string; // the currency of a price or payment recorded without one, "usd" by default
 }
 
@@ -132,8 +141,8 @@ interface CheckoutRequest {
   rows a hook writes commit with billing's row. When a hook throws, billing's
   row and the hook's rows are rolled back, and the error reaches the caller.
 - `authorize` is given a `BillingAction` and throws to refuse the current
-  session. Every page function calls `authorize` first. When the app passes no
-  `authorize`, each page function throws a `ForbiddenError`.
+  session. The `load` function of every page calls `authorize` first. When the
+  app passes no `authorize`, each `load` function throws a `ForbiddenError`.
 - `checkout` returns the URL of a checkout page for a price and a customer.
   `startCheckout` calls `checkout`. `@elements/billing-stripe` exports a
   function to pass here.
@@ -146,7 +155,7 @@ with its action as its first statement.
 
 | Action | Allows | Functions that pass it |
 |---|---|---|
-| `BillingAction.Read` | Open billing's pages and read the rows they list. | `overviewPage`, `paymentsPage`, `subscriptionsPage`, `customersPage`, `productsPage`, `payoutsPage` |
+| `BillingAction.Read` | Open billing's pages and read the rows they list. | The `load` function of each page: `overview`, `payments`, `subscriptions`, `customers`, `customer`, `products`, `payouts` |
 | `BillingAction.Import` | Start an import of a vendor's history. | `importNow` in `@elements/billing-stripe` |
 
 `authorize(action)` is exported for a vendor package. It calls the app's
@@ -154,8 +163,10 @@ with its action as its first statement.
 passed no hook.
 
 The types `Product`, `Price`, `Customer`, `Subscription`, `Payment`, `Refund`,
-`Payout`, the input types and the View data types are exported from
-`@elements/billing` and from `@elements/billing/models`.
+`Payout`, `CustomerActivity`, `CustomerLifetime` and the input types are
+exported from `@elements/billing` and from `@elements/billing/models`. The
+data type of a page is exported from that page, as in
+`@elements/billing/pages/customers`.
 
 ## Functions
 
@@ -177,7 +188,9 @@ write `await` in front of each call.
 | `subscriptionOf(userId)` | The subscription of the customer with that `userId`, or undefined. A subscription that is being paid is returned before one that ended. |
 | `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, trials, currency }`. `monthlyCents` and `subscriptions` cover the subscriptions that are paying: status `active` or `past_due`, and `endedAt` empty or in the future. Each one counts its price times its `quantity`, and a yearly price counts as a twelfth. A `trialing` subscription pays nothing yet, so it is in neither figure and is counted in `trials`. A `canceled` or ended subscription is in none of the three. |
 | `paymentsByMonth(months?, until?)` | One row per month, oldest first: `month`, `payments`, `grossCents`, `feeCents`, `netCents`, `refundedCents`. |
-| `listProducts()`, `listPrices(productId?)`, `listCustomers()`, `listSubscriptions()`, `listPayments(limit?)`, `listRefunds(paymentId?)`, `listPayouts()` | The rows of each table. Prices come with the product name, customers with their payment totals, subscriptions with customer, product and price, payments with the customer. |
+| `customerSince(id)` | The day a customer began: the earliest of the start of their subscriptions, their payments and the day their row was added. Throws a `NotFoundError` when no customer has the id. |
+| `listCustomerActivity(customerId)` | Every payment and refund of one customer, the newest first, each with `kind` (`payment` or `refund`), `grossCents`, `feeCents` and `netCents`. The amounts of a refund are negative. |
+| `listProducts()`, `listPrices(productId?)`, `listCustomers()`, `listSubscriptions(customerId?)`, `listPayments(limit?)`, `listRefunds(paymentId?)`, `listPayouts()` | The rows of each table. Prices come with the product name, customers with their payment totals, subscriptions with customer, product and price, payments with the customer. |
 | `findProduct(id)`, `findPrice(id)`, `findCustomer(id)`, `findSubscription(id)`, `findPayment(id)`, `findRefund(id)`, `findPayout(id)` | The row with that id. Throws a `NotFoundError` when no row has the id. |
 | `findProductByVendorId(vendor, vendorId)` and the same for price, customer, subscription, payment, refund and payout | The row a vendor knows by `vendorId`, or undefined. |
 | `findCustomerByUserId(userId)` | The customer the app matched to a user, or undefined. |
@@ -192,44 +205,77 @@ the net amount, and a journal entry posted from `onPaid` has all three.
 
 ## Pages
 
-Each page is one View template and one page function. The page function calls
-`authorize`, loads the rows and returns the View's `data` attribute. An app
-that has its own layout calls the page function in its own route and renders
-the View in its own page:
+The package has no router and no `<html>` page. Each page is one folder under
+`src/pages` with two files. `index.ts` exports the page's data type and a
+default `load(req, res)` function, which calls `authorize`, reads the rows
+and returns the data. `template.ehtml` exports one template that takes the
+data in its `data` attribute and holds the content of the page. The app
+routes each page and renders the template in its own layout.
 
-```ts
-import { overviewPage } from "@elements/billing";
+| Page folder | Tag | Data type | Route in the app | What `load` checks |
+|---|---|---|---|---|
+| `overview` | `<Overview>` | `OverviewData` | `<path>` | `authorize(BillingAction.Read)` |
+| `payments` | `<Payments>` | `PaymentsData` | `<path>/payments` | `authorize(BillingAction.Read)` |
+| `subscriptions` | `<Subscriptions>` | `SubscriptionsData` | `<path>/subscriptions` | `authorize(BillingAction.Read)` |
+| `customers` | `<Customers>` | `CustomersData` | `<path>/customers` | `authorize(BillingAction.Read)` |
+| `customer` | `<Customer>` | `CustomerData` | `<path>/customers/:id` | `authorize(BillingAction.Read)`, then throws a `NotFoundError` when no customer has the id in `req.params.id` |
+| `products` | `<Products>` | `ProductsData` | `<path>/products` | `authorize(BillingAction.Read)` |
+| `payouts` | `<Payouts>` | `PayoutsData` | `<path>/payouts` | `authorize(BillingAction.Read)` |
+
+`<path>` is the `path` option. Every data type has `title`, for the app's
+`<title>`, and `path`. The customers page links each customer's name to
+`<path>/customers/<id>`, so an app that routes the customers page also routes
+the customer page.
+
+The customer page shows one customer: the name, the email, the day the
+customer began, their subscriptions (plan, quantity, status, started, trial
+end, ended), every payment and refund the newest first with gross, fee and
+net, and three totals: paid, refunded, and paid less refunded.
+
+The two files of an app page:
+
+```ts app/pages/billing/customers/index.ts
+import { Request, Response } from "@elements/app";
+import load from "@elements/billing/pages/customers";
+import html from "./template";
 
 export default function route(req: Request, res: Response) {
-  return new html({ data: overviewPage(req) });
+  return new html({
+    data: load(req, res),
+  });
 }
 ```
 
-```ehtml
-import { OverviewView } from "@elements/billing/templates/overview-view";
+```ehtml app/pages/billing/customers/template.ehtml
+import type { CustomersData } from "@elements/billing/pages/customers";
+import { Customers } from "@elements/billing/pages/customers/template";
+import { SiteLayout } from "#app/shared/templates/site-layout";
 
-<SiteLayout>
-  <OverviewView {data} />
-</SiteLayout>
+<html lang="en" (
+  data: CustomersData,
+)>
+  <head>
+    <title>{data.title}</title>
+  </head>
+  <body>
+    <SiteLayout>
+      <Customers {data} />
+    </SiteLayout>
+  </body>
+</html>
 ```
 
-| Route | View import | Page function |
-|---|---|---|
-| `<path>` | `@elements/billing/templates/overview-view` (`OverviewView`) | `overviewPage(req)` |
-| `<path>/payments` | `@elements/billing/templates/payments-view` (`PaymentsView`) | `paymentsPage(req)` |
-| `<path>/subscriptions` | `@elements/billing/templates/subscriptions-view` (`SubscriptionsView`) | `subscriptionsPage(req)` |
-| `<path>/customers` | `@elements/billing/templates/customers-view` (`CustomersView`) | `customersPage(req)` |
-| `<path>/products` | `@elements/billing/templates/products-view` (`ProductsView`) | `productsPage(req)` |
-| `<path>/payouts` | `@elements/billing/templates/payouts-view` (`PayoutsView`) | `payoutsPage(req)` |
-
-The Views are built from smaller templates, each exported the same way:
+The page templates are built from smaller templates, each exported as
+`@elements/billing/templates/<name>`:
 `payment-list` (`PaymentList`), `subscription-list` (`SubscriptionList`),
 `customer-list` (`CustomerList`), `product-list` (`ProductList`),
 `payout-list` (`PayoutList`), `revenue-summary` (`RevenueSummary`),
-`revenue-chart` (`RevenueChart`) and `billing-nav` (`BillingNav`).
+`revenue-chart` (`RevenueChart`), `customer-subscriptions`
+(`CustomerSubscriptions`), `customer-activity` (`CustomerActivityList`) and
+`customer-lifetime` (`CustomerLifetimeSummary`).
 
 `SubscriptionList` writes a quantity other than 1 before the price, as in
-`2 × $50.00 per month`, and writes the day a trial ends beside the status of
+`2 × $50.00 per month`, and writes the day a trial ends after the status of
 a subscription that is trialing.
 
 `RevenueSummary` writes the recurring revenue of the paying subscriptions

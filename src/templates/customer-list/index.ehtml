@@ -5,7 +5,8 @@ import { CustomerWithTotals } from "../../models";
 
 /**
  * Customers as a table: the email, the name, the number of their payments
- * and what they have paid. `currency` is the currency the sum is written in.
+ * and what they have paid. The name links to the customer's own page at
+ * `<path>/customers/<id>`. `currency` is the currency the sum is written in.
  */
 <CustomerList (
   customers: CustomerWithTotals[],
@@ -27,7 +28,9 @@ import { CustomerWithTotals } from "../../models";
       <tbody>
         <tr e:for={customer of customers}>
           <TableCell>{customer.email}</TableCell>
-          <TableCell>{customer.name}</TableCell>
+          <TableCell>
+            <a href={`${path}/customers/${customer.id}`}>{customer.name || customer.email}</a>
+          </TableCell>
           <TableCell align="end">{customer.payments}</TableCell>
           <TableCell align="end">{money(customer.grossCents, currency)}</TableCell>
         </tr>

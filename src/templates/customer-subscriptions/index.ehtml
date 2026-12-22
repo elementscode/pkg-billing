@@ -1,0 +1,57 @@
+import { Badge } from "@elements/ui/badge";
+import { Empty } from "@elements/ui/empty";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { day, intervalName, money, statusLook, statusName } from "../../format";
+import { SubscriptionWithDetails } from "../../models";
+
+/* The product with its price, such as "Team, $50.00 per month". */
+function plan(subscription: SubscriptionWithDetails): string {
+  if (!subscription.priceId) {
+    return subscription.productName;
+  }
+
+  const price = `${money(subscription.amountCents, subscription.currency)} ${intervalName(subscription.interval)}`;
+
+  if (!subscription.productName) {
+    return price;
+  }
+
+  return `${subscription.productName}, ${price}`;
+}
+
+/**
+ * The subscriptions of one customer as a table: the plan, the quantity, the
+ * status, and the days it started, its trial ends or ended, and it ended.
+ */
+<CustomerSubscriptions (
+  subscriptions: SubscriptionWithDetails[],
+)>
+  <Empty e:if={subscriptions.length === 0} variant="outline" class="flex-none"
+         title="No subscriptions." description="This customer has not started a subscription." />
+  <Table e:if={subscriptions.length > 0} label="Subscriptions" class="billing-customer-subscriptions">
+    <table>
+      <thead>
+        <tr>
+          <TableHead>Plan</TableHead>
+          <TableHead align="end">Quantity</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead>Started</TableHead>
+          <TableHead>Trial end</TableHead>
+          <TableHead>Ended</TableHead>
+        </tr>
+      </thead>
+      <tbody>
+        <tr e:for={subscription of subscriptions}>
+          <TableCell>{plan(subscription)}</TableCell>
+          <TableCell align="end">{subscription.quantity}</TableCell>
+          <TableCell>
+            <Badge variant={statusLook(subscription.status)}>{statusName(subscription.status)}</Badge>
+          </TableCell>
+          <TableCell>{day(subscription.startedAt)}</TableCell>
+          <TableCell>{day(subscription.trialEnd)}</TableCell>
+          <TableCell>{day(subscription.endedAt)}</TableCell>
+        </tr>
+      </tbody>
+    </table>
+  </Table>
+</CustomerSubscriptions>

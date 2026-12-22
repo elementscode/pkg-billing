@@ -58,6 +58,35 @@ export interface CustomerWithTotals extends Customer {
 }
 
 /**
+ * One payment or refund of a customer. A refund's amounts are negative.
+ * description is the payment's, and for a refund it is that of the payment
+ * refunded. status is the payment's status and "" for a refund.
+ */
+export interface CustomerActivity {
+  kind: "payment" | "refund";
+  id: string;
+  occurredAt: Date;
+  description: string;
+  status: string;
+  grossCents: number;
+  feeCents: number;
+  netCents: number;
+  currency: string;
+  vendorId: string;
+}
+
+/**
+ * What a customer has paid in all. paidCents is the gross of their
+ * payments, refundedCents is what was refunded, and netCents is paid less
+ * refunded.
+ */
+export interface CustomerLifetime {
+  paidCents: number;
+  refundedCents: number;
+  netCents: number;
+}
+
+/**
  * A customer paying for a price again and again. startedAt is when it began,
  * which is the start of the trial when it has one. trialEnd is when its
  * trial ends or ended, and null with no trial. quantity is how many of the
@@ -306,45 +335,6 @@ export interface MonthOfPayments {
   feeCents: number;
   netCents: number;
   refundedCents: number;
-}
-
-/**
- * The attributes of each page's View template, as the page function with
- * the same name returns them. path is where the app mounted billing's
- * router.
- */
-export interface OverviewViewData {
-  path: string;
-  revenue: RecurringRevenue;
-  months: MonthOfPayments[];
-  payments: PaymentWithCustomer[];
-}
-
-export interface PaymentsViewData {
-  path: string;
-  payments: PaymentWithCustomer[];
-}
-
-export interface SubscriptionsViewData {
-  path: string;
-  subscriptions: SubscriptionWithDetails[];
-}
-
-export interface CustomersViewData {
-  path: string;
-  currency: string;
-  customers: CustomerWithTotals[];
-}
-
-export interface ProductsViewData {
-  path: string;
-  products: Product[];
-  prices: PriceWithProduct[];
-}
-
-export interface PayoutsViewData {
-  path: string;
-  payouts: Payout[];
 }
 
 /**

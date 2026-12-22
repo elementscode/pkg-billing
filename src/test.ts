@@ -1,4 +1,4 @@
-import { Request, test, equal } from "@elements/app";
+import { NotFoundError, Request, Response, test, equal } from "@elements/app";
 import { authorize, configure } from "./configure";
 import { BillingAction, Payment, Refund, Subscription } from "./models";
 import {
@@ -22,18 +22,29 @@ import {
   upsertProduct,
   upsertSubscription,
 } from "./services";
-import {
-  customersPage,
-  overviewPage,
-  paymentsPage,
-  payoutsPage,
-  productsPage,
-  subscriptionsPage,
-} from "./pages";
-import OverviewPage from "./pages/overview/template";
-import PaymentsPage from "./pages/payments/template";
-import ProductsPage from "./pages/products/template";
-import SubscriptionsPage from "./pages/subscriptions/template";
+import loadCustomer, { lifetimeOf } from "./pages/customer";
+import { Customer as CustomerPage } from "./pages/customer/template";
+import loadCustomers from "./pages/customers";
+import { Customers as CustomersPage } from "./pages/customers/template";
+import loadOverview from "./pages/overview";
+import { Overview as OverviewPage } from "./pages/overview/template";
+import loadPayments from "./pages/payments";
+import { Payments as PaymentsPage } from "./pages/payments/template";
+import loadPayouts from "./pages/payouts";
+import loadProducts from "./pages/products";
+import { Products as ProductsPage } from "./pages/products/template";
+import loadSubscriptions from "./pages/subscriptions";
+import { Subscriptions as SubscriptionsPage } from "./pages/subscriptions/template";
+
+/* A page's load function is given a request and a response. The pages read
+   only req.params, so the tests pass these. */
+const REQ = {} as Request;
+const RES = {} as Response;
+
+/** A request for the customer page of one customer. */
+function customerRequest(id: string): Request {
+  return { params: { id } } as unknown as Request;
+}
 
 /** An authorize hook that throws for one action and allows the others. */
 function refuse(action: BillingAction): (asked: BillingAction) => void {
@@ -262,7 +273,7 @@ test("billing", () => {
 
     equal(monthlyRecurringRevenue().monthlyCents, 10000);
     equal(monthlyRecurringRevenue().subscriptions, 1);
-    equal(overviewPage({} as Request).revenue.monthlyCents, 10000);
+    equal(loadOverview(REQ, RES).revenue.monthlyCents, 10000);
 
     await upsertSubscription({ customerId: bob.id, priceId: yearly.id, status: "active", quantity: 2 });
 
@@ -288,7 +299,7 @@ test("billing", () => {
     equal(monthlyRecurringRevenue().subscriptions, 2);
     equal(monthlyRecurringRevenue().trials, 0);
 
-    const none = new OverviewPage({ data: overviewPage({} as Request) }).toHtml();
+    const none = new OverviewPage({ data: loadOverview(REQ, RES) }).toHtml();
 
     equal(none.includes("2 paying subscriptions"), true);
     equal(none.includes("running"), false);
@@ -330,7 +341,7 @@ test("billing", () => {
     equal(monthlyRecurringRevenue().monthlyCents, 20000);
     equal(monthlyRecurringRevenue().subscriptions, 3);
 
-    const page = new OverviewPage({ data: overviewPage({} as Request) }).toHtml();
+    const page = new OverviewPage({ data: loadOverview(REQ, RES) }).toHtml();
 
     equal(page.includes("$200.00"), true);
     equal(page.includes("3 paying subscriptions"), true);
@@ -347,7 +358,7 @@ test("billing", () => {
 
     await upsertSubscription({ customerId: ada.id, priceId: price.id, status: "active" });
 
-    const one = new SubscriptionsPage({ data: subscriptionsPage({} as Request) }).toHtml();
+    const one = new SubscriptionsPage({ data: loadSubscriptions(REQ, RES) }).toHtml();
 
     equal(one.includes("$50.00 per month"), true);
     equal(one.includes("× $50.00"), false);
@@ -361,7 +372,7 @@ test("billing", () => {
       trialEnd: new Date("2026-12-14T00:00:00Z"),
     });
 
-    const two = new SubscriptionsPage({ data: subscriptionsPage({} as Request) }).toHtml();
+    const two = new SubscriptionsPage({ data: loadSubscriptions(REQ, RES) }).toHtml();
 
     equal(two.includes("2 × $50.00 per month"), true);
     equal(two.includes("Trial ends Dec 14, 2026"), true);
@@ -412,13 +423,13 @@ test("billing", () => {
     );
   });
 
-  test("a page function refuses when the app passed no authorize", () => {
+  test("a page's load refuses when the app passed no authorize", () => {
     configure();
 
     let message = "";
 
     try {
-      overviewPage({} as Request);
+      loadOverview(REQ, RES);
     } catch (error) {
       message = (error as Error).message;
     }
@@ -426,25 +437,24 @@ test("billing", () => {
     equal(message.includes("authorize"), true);
   });
 
-  test("a hook that refuses BillingAction.Read refuses every page function and allows an import", async () => {
+  test("a hook that refuses BillingAction.Read refuses every page's load and allows an import", async () => {
     configure({}, { authorize: refuse(BillingAction.Read) });
 
-    const req = {} as Request;
-
-    equal(await refused(() => overviewPage(req)), true);
-    equal(await refused(() => paymentsPage(req)), true);
-    equal(await refused(() => subscriptionsPage(req)), true);
-    equal(await refused(() => customersPage(req)), true);
-    equal(await refused(() => productsPage(req)), true);
-    equal(await refused(() => payoutsPage(req)), true);
+    equal(await refused(() => loadOverview(REQ, RES)), true);
+    equal(await refused(() => loadPayments(REQ, RES)), true);
+    equal(await refused(() => loadSubscriptions(REQ, RES)), true);
+    equal(await refused(() => loadCustomers(REQ, RES)), true);
+    equal(await refused(() => loadProducts(REQ, RES)), true);
+    equal(await refused(() => loadPayouts(REQ, RES)), true);
+    equal(await refused(() => loadCustomer(customerRequest("x"), RES)), true);
     equal(await refused(() => authorize(BillingAction.Import)), false);
   });
 
-  test("a hook that refuses BillingAction.Import refuses an import and allows a page function", async () => {
+  test("a hook that refuses BillingAction.Import refuses an import and allows a page's load", async () => {
     configure({}, { authorize: refuse(BillingAction.Import) });
 
     equal(await refused(() => authorize(BillingAction.Import)), true);
-    equal(await refused(() => overviewPage({} as Request)), false);
+    equal(await refused(() => loadOverview(REQ, RES)), false);
   });
 
   test("the overview page shows recurring revenue and links under the mount path", async () => {
@@ -457,7 +467,7 @@ test("billing", () => {
     await upsertSubscription({ customerId: ada.id, priceId: price.id, status: "active" });
     await recordPayment({ ...PAID, customerId: ada.id });
 
-    const page = new OverviewPage({ data: overviewPage({} as Request) }).toHtml();
+    const page = new OverviewPage({ data: loadOverview(REQ, RES) }).toHtml();
 
     equal(page.includes("$50.00"), true);
     equal(page.includes("1 paying subscription"), true);
@@ -470,7 +480,7 @@ test("billing", () => {
 
     await recordPayment(PAID);
 
-    const page = new PaymentsPage({ data: paymentsPage({} as Request) }).toHtml();
+    const page = new PaymentsPage({ data: loadPayments(REQ, RES) }).toHtml();
 
     equal(page.includes("$50.00"), true);
     equal(page.includes("$1.75"), true);
@@ -485,9 +495,113 @@ test("billing", () => {
     upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
     upsertPrice({ productId: product.id, amountCents: 48000, interval: "year" });
 
-    const page = new ProductsPage({ data: productsPage({} as Request) }).toHtml();
+    const page = new ProductsPage({ data: loadProducts(REQ, RES) }).toHtml();
 
     equal(page.includes("$50.00 per month"), true);
     equal(page.includes("$480.00 per year"), true);
+  });
+
+  test("the customers page links each customer's name to their page under the mount path", () => {
+    configure({ path: "/money" }, { authorize: () => {} });
+
+    const ada = upsertCustomer({ email: "ada@example.com", name: "Ada" });
+    const page = new CustomersPage({ data: loadCustomers(REQ, RES) }).toHtml();
+
+    equal(page.includes(`href='/money/customers/${ada.id}'`), true);
+  });
+
+  test("the customer page's load returns the subscriptions, the payments and refunds newest first, and the totals", async () => {
+    configure({ path: "/money" }, { authorize: () => {} });
+
+    const product = upsertProduct({ name: "Team", kind: "recurring" });
+    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+    const ada = upsertCustomer({ email: "ada@example.com", name: "Ada" });
+    const bob = upsertCustomer({ email: "bob@example.com" });
+
+    await upsertSubscription({
+      customerId: ada.id,
+      priceId: price.id,
+      status: "active",
+      quantity: 2,
+      startedAt: new Date("2026-10-20T00:00:00Z"),
+      trialEnd: new Date("2026-11-03T00:00:00Z"),
+    });
+    await upsertSubscription({ customerId: bob.id, priceId: price.id, status: "active" });
+
+    const first = (await recordPayment({ ...PAID, customerId: ada.id })).record;
+
+    await recordPayment({
+      ...PAID,
+      vendorId: "pay_2",
+      customerId: ada.id,
+      occurredAt: new Date("2026-12-03T12:00:00Z"),
+    });
+    await recordPayment({ ...PAID, vendorId: "pay_3", customerId: bob.id });
+    await recordRefund({
+      vendor: "testpay",
+      vendorId: "re_1",
+      paymentId: first.id,
+      amountCents: 2000,
+      feeRefundedCents: 70,
+      occurredAt: new Date("2026-11-10T12:00:00Z"),
+    });
+
+    const data = loadCustomer(customerRequest(ada.id), RES);
+
+    equal(data.title, "Ada");
+    equal(data.path, "/money");
+    equal(data.customer.email, "ada@example.com");
+    equal(data.since.toISOString(), "2026-10-20T00:00:00.000Z");
+    equal(data.subscriptions.length, 1);
+    equal(data.subscriptions[0].quantity, 2);
+    equal(data.subscriptions[0].productName, "Team");
+    equal(data.activity.map((each) => each.vendorId), ["pay_2", "re_1", "pay_1"]);
+    equal(data.activity.map((each) => each.kind), ["payment", "refund", "payment"]);
+    equal(data.activity[0].netCents, 4825);
+    equal(data.activity[1].grossCents, -2000);
+    equal(data.activity[1].feeCents, -70);
+    equal(data.activity[1].netCents, -1930);
+    equal(data.lifetime, { paidCents: 10000, refundedCents: 2000, netCents: 8000 });
+
+    const page = new CustomerPage({ data }).toHtml();
+
+    equal(page.includes("Customer since Oct 20, 2026"), true);
+    equal(page.includes("Team, $50.00 per month"), true);
+    equal(page.includes("Nov 3, 2026"), true);
+    equal(page.includes("$100.00"), true);
+    equal(page.includes("$80.00"), true);
+    equal(page.includes("-$19.30"), true);
+    equal(page.includes("href='/money/customers'"), true);
+  });
+
+  test("the customer page's load of a customer with nothing shows empty lists and zero totals", () => {
+    configure({}, { authorize: () => {} });
+
+    const cy = upsertCustomer({ email: "cy@example.com" });
+    const data = loadCustomer(customerRequest(cy.id), RES);
+
+    equal(data.title, "cy@example.com");
+    equal(data.subscriptions, []);
+    equal(data.activity, []);
+    equal(data.lifetime, { paidCents: 0, refundedCents: 0, netCents: 0 });
+    equal(lifetimeOf([]).netCents, 0);
+  });
+
+  test("the customer page's load throws a not-found error for an id no customer has", () => {
+    configure({}, { authorize: () => {} });
+
+    const missing = ["019b0000-0000-7000-8000-000000000000", "not-an-id", ""];
+
+    for (const id of missing) {
+      let thrown: unknown;
+
+      try {
+        loadCustomer(customerRequest(id), RES);
+      } catch (error) {
+        thrown = error;
+      }
+
+      equal(thrown instanceof NotFoundError, true);
+    }
   });
 });
