@@ -1,0 +1,195 @@
+# @elements/billing
+
+Billing records for an Elements app: products, prices, customers,
+subscriptions, payments, refunds and payouts. The package names no payment
+vendor. A vendor package such as `@elements/billing-stripe` writes these
+records by calling the functions this package exports. The package does not
+import a ledger: the app posts journal entries from the hooks. Money is stored
+as an integer number of cents.
+
+## Tables
+
+The tables are in the `billing` Postgres schema. The build applies the
+migration in `src/migrations/` when the app installs the package.
+
+| Table | Rows |
+|---|---|
+| `billing.products` | `name`, `kind` (`one_time` or `recurring`), `active`, `vendor`, `vendorId`. |
+| `billing.prices` | `productId`, `amountCents`, `currency`, `interval` (null, `month` or `year`), `active`, `vendor`, `vendorId`. |
+| `billing.customers` | `email`, `name`, `userId` (text, filled by the app, may be null), `vendor`, `vendorId`. |
+| `billing.subscriptions` | `customerId`, `priceId`, `status`, `currentPeriodEnd`, `canceledAt`, `vendor`, `vendorId`. |
+| `billing.payments` | `customerId`, `subscriptionId`, `occurredAt`, `grossCents`, `feeCents`, `taxCents`, `netCents`, `currency`, `description`, `vendor`, `vendorId`, `status` (`succeeded`, `partially_refunded`, `refunded`). |
+| `billing.refunds` | `paymentId`, `occurredAt`, `amountCents`, `feeRefundedCents`, `vendor`, `vendorId`. |
+| `billing.payouts` | `occurredAt`, `arrivalOn`, `amountCents`, `currency`, `vendor`, `vendorId`, `status`. |
+| `billing.events` | One row per vendor event that was handled: `vendor`, `vendorId`, `kind`. |
+
+`vendor` is the vendor's name, such as `stripe`, and `vendorId` is the id of
+the record at that vendor. A row the app made itself has both empty. Payments,
+refunds, payouts and events have one row per `vendor` and `vendorId`.
+
+## The `index.ts` edits
+
+```ts
+import * as billing from "@elements/billing";
+import { router as billingRouter } from "@elements/billing/router";
+import { checkout } from "@elements/billing-stripe";
+
+billing.configure(config.billing, {
+  authorize: () => {
+    requireFinance();
+  },
+
+  checkout,
+
+  onPaid: (payment) => {
+    ledger.post({
+      postedOn: payment.occurredAt.toISOString().slice(0, 10),
+      memo: payment.description,
+      source: payment.vendor,
+      sourceId: payment.vendorId,
+      lines: [
+        { code: "1200", debitCents: payment.netCents, creditCents: 0 },
+        { code: "6300", debitCents: payment.feeCents, creditCents: 0 },
+        { code: "4000", debitCents: 0, creditCents: payment.grossCents },
+      ],
+    });
+  },
+});
+
+app.route("/billing/*", billingRouter);
+```
+
+```jsoc config.jsoc
+billing: {
+  path: "/billing",
+  currency: "usd",
+},
+```
+
+## configure
+
+```ts
+function configure(opts?: BillingOptions, hooks?: BillingHooks): void;
+
+interface BillingOptions {
+  path?: string;     // where the app mounts the router, "/billing" by default
+  currency?: string; // the currency of a price or payment recorded without one, "usd" by default
+}
+
+interface BillingHooks {
+  onPaid?: (payment: Payment) => void | Promise<void>;
+  onRefunded?: (refund: Refund, payment: Payment) => void | Promise<void>;
+  onPayout?: (payout: Payout) => void | Promise<void>;
+  onSubscriptionChanged?: (subscription: Subscription) => void | Promise<void>;
+  authorize?: () => void;
+  checkout?: (request: CheckoutRequest) => Promise<string>;
+}
+
+interface CheckoutRequest {
+  price: Price;
+  product: Product;
+  customer: Customer;
+  quantity?: number;
+  successUrl?: string;
+  cancelUrl?: string;
+}
+```
+
+- `onPaid` is called the first time a payment is recorded. The payment has
+  `grossCents`, `feeCents` and `netCents` set.
+- `onRefunded` is called the first time a refund is recorded, with the refund
+  and the payment the refund belongs to.
+- `onPayout` is called the first time a payout is recorded.
+- `onSubscriptionChanged` is called when a subscription is added, and when the
+  status, the price, `currentPeriodEnd` or `canceledAt` of a subscription
+  changes.
+- Billing calls each `on` hook inside the `db.tx()` that writes the row. The
+  rows a hook writes commit with billing's row. When a hook throws, billing's
+  row and the hook's rows are rolled back, and the error reaches the caller.
+- `authorize` throws to refuse the current session. Every page function calls
+  `authorize` first. When the app passes no `authorize`, each page function
+  throws.
+- `checkout` returns the URL of a checkout page for a price and a customer.
+  `startCheckout` calls `checkout`. `@elements/billing-stripe` exports a
+  function to pass here.
+
+The types `Product`, `Price`, `Customer`, `Subscription`, `Payment`, `Refund`,
+`Payout`, the input types and the View data types are exported from
+`@elements/billing` and from `@elements/billing/models`.
+
+## Functions
+
+Every function has the `@server` build tag. `recordPayment`, `recordRefund`,
+`recordPayout`, `upsertSubscription` and `startCheckout` return a promise, so
+write `await` in front of each call.
+
+| Function | Result |
+|---|---|
+| `upsertProduct(input)` | Adds a product, or changes the product with the same `id` or the same `vendor` and `vendorId`. Returns the product. |
+| `upsertPrice(input)` | Adds or changes a price, found the same way. Returns the price. |
+| `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. A field left out keeps its value. Returns the customer. |
+| `upsertSubscription(input)` | Adds or changes a subscription and calls `onSubscriptionChanged` when the subscription is new or changed. Returns the subscription. |
+| `recordPayment(input)` | Records a payment once per `vendor` and `vendorId` and calls `onPaid`. Returns `{ record, isNew }`. |
+| `recordRefund(input)` | Records a refund once, sets the payment's status and calls `onRefunded`. Returns `{ record, isNew }`. |
+| `recordPayout(input)` | Records a payout once and calls `onPayout`. Returns `{ record, isNew }`. |
+| `recordEvent(vendor, vendorId, kind?)` | Marks a vendor event as handled. Returns true the first time and false after that. |
+| `startCheckout(priceId, buyer, urls?)` | Makes the buyer a customer and returns the URL from the `checkout` hook. |
+| `subscriptionOf(userId)` | The subscription of the customer with that `userId`, or undefined. A subscription that is being paid is returned before one that ended. |
+| `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, currency }` for the subscriptions whose status is `active`, `trialing` or `past_due`. A yearly price counts as a twelfth. |
+| `paymentsByMonth(months?, until?)` | One row per month, oldest first: `month`, `payments`, `grossCents`, `feeCents`, `netCents`, `refundedCents`. |
+| `listProducts()`, `listPrices(productId?)`, `listCustomers()`, `listSubscriptions()`, `listPayments(limit?)`, `listRefunds(paymentId?)`, `listPayouts()` | The rows of each table. Prices come with the product name, customers with their payment totals, subscriptions with customer, product and price, payments with the customer. |
+| `findProduct(id)`, `findPrice(id)`, `findCustomer(id)`, `findSubscription(id)`, `findPayment(id)`, `findRefund(id)`, `findPayout(id)` | The row with that id. Throws a `NotFoundError` when no row has the id. |
+| `findProductByVendorId(vendor, vendorId)` and the same for price, customer, subscription, payment, refund and payout | The row a vendor knows by `vendorId`, or undefined. |
+| `findCustomerByUserId(userId)` | The customer the app matched to a user, or undefined. |
+
+A record function that is given a `vendor` and `vendorId` it has recorded
+before changes no row, calls no hook and returns the first row with
+`isNew: false`.
+
+A vendor package calls `recordPayment` once per payment, after it has read the
+vendor's fee. `onPaid` is therefore called with the gross amount, the fee and
+the net amount, and a journal entry posted from `onPaid` has all three.
+
+## Pages
+
+Each page is one View template and one page function. The page function calls
+`authorize`, loads the rows and returns the View's `data` attribute. An app
+that has its own layout calls the page function in its own route and renders
+the View in its own page:
+
+```ts
+import { overviewPage } from "@elements/billing";
+
+export default function route(req: Request, res: Response) {
+  return new html({ data: overviewPage(req) });
+}
+```
+
+```ehtml
+import { OverviewView } from "@elements/billing/templates/overview-view";
+
+<SiteLayout>
+  <OverviewView {data} />
+</SiteLayout>
+```
+
+| Route | View import | Page function |
+|---|---|---|
+| `<path>` | `@elements/billing/templates/overview-view` (`OverviewView`) | `overviewPage(req)` |
+| `<path>/payments` | `@elements/billing/templates/payments-view` (`PaymentsView`) | `paymentsPage(req)` |
+| `<path>/subscriptions` | `@elements/billing/templates/subscriptions-view` (`SubscriptionsView`) | `subscriptionsPage(req)` |
+| `<path>/customers` | `@elements/billing/templates/customers-view` (`CustomersView`) | `customersPage(req)` |
+| `<path>/products` | `@elements/billing/templates/products-view` (`ProductsView`) | `productsPage(req)` |
+| `<path>/payouts` | `@elements/billing/templates/payouts-view` (`PayoutsView`) | `payoutsPage(req)` |
+
+The Views are built from smaller templates, each exported the same way:
+`payment-list` (`PaymentList`), `subscription-list` (`SubscriptionList`),
+`customer-list` (`CustomerList`), `product-list` (`ProductList`),
+`payout-list` (`PayoutList`), `revenue-summary` (`RevenueSummary`),
+`revenue-chart` (`RevenueChart`) and `billing-nav` (`BillingNav`).
+
+## Tests
+
+`src/test.ts` checks the record, upsert and summary functions and the pages.
+`src/rollback.test.ts` commits for real and proves that a hook that writes a
+row and then throws leaves neither the payment nor the hook's row.
