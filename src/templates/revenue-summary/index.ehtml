@@ -29,21 +29,21 @@ function subscriptionCount(revenue: RecurringRevenue): string {
       <CardContent class="stack is-xs">
         <p class="eyebrow">Monthly recurring revenue</p>
         <p class="billing-revenue-figure">{money(revenue.monthlyCents, revenue.currency)}</p>
-        <p class="text-muted">{subscriptionCount(revenue)}</p>
+        <p class="billing-revenue-note">{subscriptionCount(revenue)}</p>
       </CardContent>
     </Card>
     <Card>
       <CardContent class="stack is-xs">
         <p class="eyebrow">Paid this month</p>
         <p class="billing-revenue-figure">{money(thisMonth(months)?.grossCents ?? 0, revenue.currency)}</p>
-        <p class="text-muted">{thisMonth(months)?.payments ?? 0} payments</p>
+        <p class="billing-revenue-note">{thisMonth(months)?.payments ?? 0} payments</p>
       </CardContent>
     </Card>
     <Card>
       <CardContent class="stack is-xs">
         <p class="eyebrow">Net this month</p>
         <p class="billing-revenue-figure">{money(thisMonth(months)?.netCents ?? 0, revenue.currency)}</p>
-        <p class="text-muted">{money(thisMonth(months)?.feeCents ?? 0, revenue.currency)} in fees</p>
+        <p class="billing-revenue-note">{money(thisMonth(months)?.feeCents ?? 0, revenue.currency)} in fees</p>
       </CardContent>
     </Card>
   </div>

@@ -2,7 +2,9 @@
    them without editing the package. Only @elements/ui tokens are used. */
 @layer templates {
   .billing-payment-id {
-    color: var(--color-text-muted);
+    display: block;
+    font-size: var(--text-sm);
+    color: var(--ink-soft);
     font-variant-numeric: tabular-nums;
   }
 }
