@@ -1,3 +1,4 @@
+import { ForbiddenError } from "@elements/app";
 import { CheckoutRequest, Payment, Payout, Refund, Subscription } from "./models";
 
 /**
@@ -82,7 +83,7 @@ export function billingHooks(): BillingHooks {
  */
 export function authorize(): void {
   if (!hooks.authorize) {
-    throw new Error("@elements/billing: pass an authorize function to billing.configure() to allow access.");
+    throw new ForbiddenError("@elements/billing: pass an authorize function to billing.configure() to allow access.");
   }
 
   hooks.authorize();

@@ -51,7 +51,8 @@ test("billing", () => {
     equal(first.record.netCents, 4825);
     equal(paid.length, 1);
     equal(paid[0].feeCents, 175);
-    equal(listPayments().length, 1);
+    // Another test file commits its own payments, under another vendor.
+    equal(listPayments().filter((payment) => payment.vendor === PAID.vendor).length, 1);
   });
 
   test("recordRefund marks the payment and calls onRefunded with both, once", async () => {
