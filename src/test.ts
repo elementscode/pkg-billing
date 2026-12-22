@@ -269,6 +269,74 @@ test("billing", () => {
     equal(monthlyRecurringRevenue().monthlyCents, 18000);
   });
 
+  test("recurring revenue leaves out a trialing, a canceled and an ended subscription, and counts the trial on its own", async () => {
+    configure({ path: "/money" }, { authorize: () => {} });
+
+    const product = upsertProduct({ name: "Team", kind: "recurring" });
+    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+    const ada = upsertCustomer({ email: "ada@example.com" });
+    const bob = upsertCustomer({ email: "bob@example.com" });
+    const cy = upsertCustomer({ email: "cy@example.com" });
+    const dee = upsertCustomer({ email: "dee@example.com" });
+    const eve = upsertCustomer({ email: "eve@example.com" });
+    const fay = upsertCustomer({ email: "fay@example.com" });
+
+    await upsertSubscription({ customerId: ada.id, priceId: price.id, status: "active" });
+    await upsertSubscription({ customerId: bob.id, priceId: price.id, status: "past_due", quantity: 2 });
+
+    equal(monthlyRecurringRevenue().monthlyCents, 15000);
+    equal(monthlyRecurringRevenue().subscriptions, 2);
+    equal(monthlyRecurringRevenue().trials, 0);
+
+    const none = new OverviewPage({ data: overviewPage({} as Request) }).toHtml();
+
+    equal(none.includes("2 paying subscriptions"), true);
+    equal(none.includes("running"), false);
+
+    /* A trial pays nothing yet. */
+    await upsertSubscription({
+      customerId: cy.id,
+      priceId: price.id,
+      status: "trialing",
+      quantity: 3,
+      trialEnd: new Date("2099-01-01T00:00:00Z"),
+    });
+
+    equal(monthlyRecurringRevenue().monthlyCents, 15000);
+    equal(monthlyRecurringRevenue().subscriptions, 2);
+    equal(monthlyRecurringRevenue().trials, 1);
+
+    /* Neither does a canceled one, or an active one whose end has passed. */
+    await upsertSubscription({ customerId: dee.id, priceId: price.id, status: "canceled" });
+    await upsertSubscription({
+      customerId: eve.id,
+      priceId: price.id,
+      status: "active",
+      endedAt: new Date("2020-01-01T00:00:00Z"),
+    });
+
+    equal(monthlyRecurringRevenue().monthlyCents, 15000);
+    equal(monthlyRecurringRevenue().subscriptions, 2);
+    equal(monthlyRecurringRevenue().trials, 1);
+
+    /* An end that is still ahead has not happened: the subscription pays. */
+    await upsertSubscription({
+      customerId: fay.id,
+      priceId: price.id,
+      status: "active",
+      endedAt: new Date("2099-01-01T00:00:00Z"),
+    });
+
+    equal(monthlyRecurringRevenue().monthlyCents, 20000);
+    equal(monthlyRecurringRevenue().subscriptions, 3);
+
+    const page = new OverviewPage({ data: overviewPage({} as Request) }).toHtml();
+
+    equal(page.includes("$200.00"), true);
+    equal(page.includes("3 paying subscriptions"), true);
+    equal(page.includes("1 trial running"), true);
+  });
+
   test("the subscriptions page shows a quantity that is not 1 and the trial end of a trial", async () => {
     configure({}, { authorize: () => {} });
 

@@ -175,7 +175,7 @@ write `await` in front of each call.
 | `recordEvent(vendor, vendorId, kind?)` | Marks a vendor event as handled. Returns true the first time and false after that. |
 | `startCheckout(priceId, buyer, urls?)` | Makes the buyer a customer and returns the URL from the `checkout` hook. |
 | `subscriptionOf(userId)` | The subscription of the customer with that `userId`, or undefined. A subscription that is being paid is returned before one that ended. |
-| `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, currency }` for the subscriptions whose status is `active`, `trialing` or `past_due`. Each subscription counts its price times its `quantity`, and a yearly price counts as a twelfth. |
+| `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, trials, currency }`. `monthlyCents` and `subscriptions` cover the subscriptions that are paying: status `active` or `past_due`, and `endedAt` empty or in the future. Each one counts its price times its `quantity`, and a yearly price counts as a twelfth. A `trialing` subscription pays nothing yet, so it is in neither figure and is counted in `trials`. A `canceled` or ended subscription is in none of the three. |
 | `paymentsByMonth(months?, until?)` | One row per month, oldest first: `month`, `payments`, `grossCents`, `feeCents`, `netCents`, `refundedCents`. |
 | `listProducts()`, `listPrices(productId?)`, `listCustomers()`, `listSubscriptions()`, `listPayments(limit?)`, `listRefunds(paymentId?)`, `listPayouts()` | The rows of each table. Prices come with the product name, customers with their payment totals, subscriptions with customer, product and price, payments with the customer. |
 | `findProduct(id)`, `findPrice(id)`, `findCustomer(id)`, `findSubscription(id)`, `findPayment(id)`, `findRefund(id)`, `findPayout(id)` | The row with that id. Throws a `NotFoundError` when no row has the id. |
@@ -231,6 +231,11 @@ The Views are built from smaller templates, each exported the same way:
 `SubscriptionList` writes a quantity other than 1 before the price, as in
 `2 × $50.00 per month`, and writes the day a trial ends beside the status of
 a subscription that is trialing.
+
+`RevenueSummary` writes the recurring revenue of the paying subscriptions
+with their count, as in `554 paying subscriptions`, and under it the trials
+as their own count, as in `173 trials running`. Trials are not part of the
+revenue figure.
 
 ## Tests
 

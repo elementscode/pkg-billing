@@ -1023,24 +1023,29 @@ export async function startCheckout(priceId: string, buyer: Buyer, urls?: Checko
 
 /**
  * Recurring revenue per month: the price times the quantity of each
- * subscription that is being paid, with a yearly price counted as a
- * twelfth.
+ * subscription that is paying, with a yearly price counted as a twelfth.
+ * A subscription is paying when its status is active or past_due and it
+ * has not ended. One that is trialing pays nothing yet, so it adds nothing
+ * to the revenue and is counted in `trials` instead. A subscription whose
+ * endedAt has passed counts in neither.
  *
  * @server
  */
 export function monthlyRecurringRevenue(): RecurringRevenue {
-  const row = db.query<{ monthlyCents: number; subscriptions: number }>`
+  const row = db.query<{ monthlyCents: number; subscriptions: number; trials: number }>`
     select
       coalesce(sum(
         case
           when p.interval = 'year' then round(p.amountCents * s.quantity / 12.0)
           else p.amountCents * s.quantity
         end
-      ), 0)::float8 as monthlyCents,
-      count(s.id)::int as subscriptions
+      ) filter (where s.status in ('active', 'past_due')), 0)::float8 as monthlyCents,
+      (count(s.id) filter (where s.status in ('active', 'past_due')))::int as subscriptions,
+      (count(s.id) filter (where s.status = 'trialing'))::int as trials
     from billing.subscriptions s
     join billing.prices p on p.id = s.priceId
     where s.status in ('active', 'trialing', 'past_due')
+      and (s.endedAt is null or s.endedAt > now())
       and p.interval is not null
   `.firstOrThrow();
 

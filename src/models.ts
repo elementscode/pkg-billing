@@ -285,12 +285,16 @@ export interface CheckoutUrls {
 }
 
 /**
- * Recurring revenue per month from the subscriptions that are being paid:
- * each one's price times its quantity.
+ * Recurring revenue per month from the subscriptions that are paying: each
+ * one's price times its quantity. A subscription is paying when its status
+ * is active or past_due and it has not ended. subscriptions is how many are
+ * paying. trials is how many are trialing and have not ended: they pay
+ * nothing yet, so they are in neither monthlyCents nor subscriptions.
  */
 export interface RecurringRevenue {
   monthlyCents: number;
   subscriptions: number;
+  trials?: number;
   currency: string;
 }
 
@@ -351,7 +355,10 @@ export function toDollars(cents: number): number {
   return cents / 100;
 }
 
-/** A subscription in one of these states is being paid for. */
+/**
+ * A subscription in one of these states is paying. One that is trialing
+ * pays nothing yet, so it is not.
+ */
 export function isPaying(status: string): boolean {
-  return status === "active" || status === "trialing" || status === "past_due";
+  return status === "active" || status === "past_due";
 }

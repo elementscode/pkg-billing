@@ -16,9 +16,26 @@ function subscriptionCount(revenue: RecurringRevenue): string {
   return `${revenue.subscriptions} paying subscriptions`;
 }
 
+/* Trials pay nothing yet, so they are written beside the paying count and
+   are not part of the figure. Empty when no trial is running. */
+function trialCount(revenue: RecurringRevenue): string {
+  const trials = revenue.trials ?? 0;
+
+  if (trials === 0) {
+    return "";
+  }
+
+  if (trials === 1) {
+    return "1 trial running";
+  }
+
+  return `${trials} trials running`;
+}
+
 /**
- * Three figures: recurring revenue per month, and the gross and net
- * payments of the current month.
+ * Three figures: recurring revenue per month from the subscriptions that
+ * are paying, with the trials that are running counted beside it, and the
+ * gross and net payments of the current month.
  */
 <RevenueSummary (
   revenue: RecurringRevenue,
@@ -30,6 +47,7 @@ function subscriptionCount(revenue: RecurringRevenue): string {
         <p class="eyebrow">Monthly recurring revenue</p>
         <p class="billing-revenue-figure">{money(revenue.monthlyCents, revenue.currency)}</p>
         <p class="billing-revenue-note">{subscriptionCount(revenue)}</p>
+        <p e:if={trialCount(revenue) !== ""} class="billing-revenue-note">{trialCount(revenue)}</p>
       </CardContent>
     </Card>
     <Card>
