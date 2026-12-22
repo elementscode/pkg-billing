@@ -6,7 +6,6 @@
  *
  * @test tx=false
  */
-
 import { test, equal, db } from "@elements/app";
 import { configure } from "./configure";
 import { findPaymentByVendorId, findRefundByVendorId, recordPayment, recordRefund } from "./services";
