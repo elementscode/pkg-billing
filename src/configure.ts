@@ -1,5 +1,5 @@
 import { ForbiddenError } from "@elements/app";
-import { CheckoutRequest, Payment, Payout, Refund, Subscription } from "./models";
+import { BillingAction, CheckoutRequest, Payment, Payout, Refund, Subscription } from "./models";
 
 /**
  * Plain values from the app's config.jsoc, passed as `config.billing`.
@@ -32,11 +32,13 @@ export interface BillingHooks {
   onSubscriptionChanged?: (subscription: Subscription) => void | Promise<void>;
 
   /**
-   * Decides whether the current session may use billing's pages. It throws
-   * to refuse. Every page of billing calls it first. With no `authorize`
-   * passed, they refuse.
+   * Decides whether the current session may take an action in billing. It
+   * is given the action and throws to refuse. Every page function of
+   * billing calls it first with `BillingAction.Read`, and a vendor
+   * package's import calls it with `BillingAction.Import`. With no
+   * `authorize` passed, they refuse.
    */
-  authorize?: () => void;
+  authorize?: (action: BillingAction) => unknown;
 
   /**
    * Starts a checkout for a price and a customer and returns the URL to
@@ -77,14 +79,15 @@ export function billingHooks(): BillingHooks {
 }
 
 /**
- * Throws unless the app's `authorize` hook allows the current session.
+ * Throws unless the app's `authorize` hook allows the current session to
+ * take the action.
  *
  * @server
  */
-export function authorize(): void {
+export function authorize(action: BillingAction): void {
   if (!hooks.authorize) {
     throw new ForbiddenError("@elements/billing: pass an authorize function to billing.configure() to allow access.");
   }
 
-  hooks.authorize();
+  hooks.authorize(action);
 }

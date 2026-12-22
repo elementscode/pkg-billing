@@ -1,3 +1,12 @@
+/** What a person can do in billing. The app's authorize hook is given one. */
+export enum BillingAction {
+  /** Open billing's pages and read the rows they list. */
+  Read,
+
+  /** Start an import of a vendor's history. A vendor package passes it. */
+  Import,
+}
+
 export type ProductKind = "one_time" | "recurring";
 
 export type PriceInterval = "month" | "year";

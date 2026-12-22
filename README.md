@@ -35,8 +35,16 @@ import { router as billingRouter } from "@elements/billing/router";
 import { checkout } from "@elements/billing-stripe";
 
 billing.configure(config.billing, {
-  authorize: () => {
-    requireFinance();
+  authorize: (action) => {
+    switch (action) {
+      case billing.BillingAction.Read:
+        requireFinance();
+        break;
+
+      case billing.BillingAction.Import:
+        requireAdmin();
+        break;
+    }
   },
 
   checkout,
@@ -81,7 +89,7 @@ interface BillingHooks {
   onRefunded?: (refund: Refund, payment: Payment) => void | Promise<void>;
   onPayout?: (payout: Payout) => void | Promise<void>;
   onSubscriptionChanged?: (subscription: Subscription) => void | Promise<void>;
-  authorize?: () => void;
+  authorize?: (action: BillingAction) => unknown;
   checkout?: (request: CheckoutRequest) => Promise<string>;
 }
 
@@ -106,12 +114,27 @@ interface CheckoutRequest {
 - Billing calls each `on` hook inside the `db.tx()` that writes the row. The
   rows a hook writes commit with billing's row. When a hook throws, billing's
   row and the hook's rows are rolled back, and the error reaches the caller.
-- `authorize` throws to refuse the current session. Every page function calls
-  `authorize` first. When the app passes no `authorize`, each page function
-  throws.
+- `authorize` is given a `BillingAction` and throws to refuse the current
+  session. Every page function calls `authorize` first. When the app passes no
+  `authorize`, each page function throws a `ForbiddenError`.
 - `checkout` returns the URL of a checkout page for a price and a customer.
   `startCheckout` calls `checkout`. `@elements/billing-stripe` exports a
   function to pass here.
+
+## Actions
+
+`BillingAction` is an enum exported from `@elements/billing` and from
+`@elements/billing/models`. Each function below calls the `authorize` hook
+with its action as its first statement.
+
+| Action | Allows | Functions that pass it |
+|---|---|---|
+| `BillingAction.Read` | Open billing's pages and read the rows they list. | `overviewPage`, `paymentsPage`, `subscriptionsPage`, `customersPage`, `productsPage`, `payoutsPage` |
+| `BillingAction.Import` | Start an import of a vendor's history. | `importNow` in `@elements/billing-stripe` |
+
+`authorize(action)` is exported for a vendor package. It calls the app's
+`authorize` hook with the action, and throws a `ForbiddenError` when the app
+passed no hook.
 
 The types `Product`, `Price`, `Customer`, `Subscription`, `Payment`, `Refund`,
 `Payout`, the input types and the View data types are exported from

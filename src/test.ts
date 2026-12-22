@@ -1,6 +1,6 @@
 import { Request, test, equal } from "@elements/app";
-import { configure } from "./configure";
-import { Payment, Refund, Subscription } from "./models";
+import { authorize, configure } from "./configure";
+import { BillingAction, Payment, Refund, Subscription } from "./models";
 import {
   findCustomer,
   listPayments,
@@ -19,10 +19,37 @@ import {
   upsertProduct,
   upsertSubscription,
 } from "./services";
-import { overviewPage, paymentsPage, productsPage } from "./pages";
+import {
+  customersPage,
+  overviewPage,
+  paymentsPage,
+  payoutsPage,
+  productsPage,
+  subscriptionsPage,
+} from "./pages";
 import OverviewPage from "./pages/overview/template";
 import PaymentsPage from "./pages/payments/template";
 import ProductsPage from "./pages/products/template";
+
+/** An authorize hook that throws for one action and allows the others. */
+function refuse(action: BillingAction): (asked: BillingAction) => void {
+  return (asked) => {
+    if (asked === action) {
+      throw new Error("refused");
+    }
+  };
+}
+
+/** True when the call throws the error of the `refuse` hook. */
+async function refused(call: () => unknown): Promise<boolean> {
+  try {
+    await call();
+  } catch (error) {
+    return (error as Error).message === "refused";
+  }
+
+  return false;
+}
 
 const PAID = {
   vendor: "testpay",
@@ -195,6 +222,27 @@ test("billing", () => {
     }
 
     equal(message.includes("authorize"), true);
+  });
+
+  test("a hook that refuses BillingAction.Read refuses every page function and allows an import", async () => {
+    configure({}, { authorize: refuse(BillingAction.Read) });
+
+    const req = {} as Request;
+
+    equal(await refused(() => overviewPage(req)), true);
+    equal(await refused(() => paymentsPage(req)), true);
+    equal(await refused(() => subscriptionsPage(req)), true);
+    equal(await refused(() => customersPage(req)), true);
+    equal(await refused(() => productsPage(req)), true);
+    equal(await refused(() => payoutsPage(req)), true);
+    equal(await refused(() => authorize(BillingAction.Import)), false);
+  });
+
+  test("a hook that refuses BillingAction.Import refuses an import and allows a page function", async () => {
+    configure({}, { authorize: refuse(BillingAction.Import) });
+
+    equal(await refused(() => authorize(BillingAction.Import)), true);
+    equal(await refused(() => overviewPage({} as Request)), false);
   });
 
   test("the overview page shows recurring revenue and links under the mount path", async () => {

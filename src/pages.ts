@@ -1,6 +1,7 @@
 import { Request } from "@elements/app";
 import { authorize, billingOptions } from "./configure";
 import {
+  BillingAction,
   CustomersViewData,
   OverviewViewData,
   PaymentsViewData,
@@ -32,7 +33,7 @@ import {
  * @server
  */
 export function overviewPage(req: Request): OverviewViewData {
-  authorize();
+  authorize(BillingAction.Read);
 
   return {
     path: billingOptions().path,
@@ -48,7 +49,7 @@ export function overviewPage(req: Request): OverviewViewData {
  * @server
  */
 export function paymentsPage(req: Request): PaymentsViewData {
-  authorize();
+  authorize(BillingAction.Read);
 
   return {
     path: billingOptions().path,
@@ -62,7 +63,7 @@ export function paymentsPage(req: Request): PaymentsViewData {
  * @server
  */
 export function subscriptionsPage(req: Request): SubscriptionsViewData {
-  authorize();
+  authorize(BillingAction.Read);
 
   return {
     path: billingOptions().path,
@@ -76,7 +77,7 @@ export function subscriptionsPage(req: Request): SubscriptionsViewData {
  * @server
  */
 export function customersPage(req: Request): CustomersViewData {
-  authorize();
+  authorize(BillingAction.Read);
 
   return {
     path: billingOptions().path,
@@ -91,7 +92,7 @@ export function customersPage(req: Request): CustomersViewData {
  * @server
  */
 export function productsPage(req: Request): ProductsViewData {
-  authorize();
+  authorize(BillingAction.Read);
 
   return {
     path: billingOptions().path,
@@ -106,7 +107,7 @@ export function productsPage(req: Request): ProductsViewData {
  * @server
  */
 export function payoutsPage(req: Request): PayoutsViewData {
-  authorize();
+  authorize(BillingAction.Read);
 
   return {
     path: billingOptions().path,
