@@ -9,12 +9,29 @@ function price(subscription: SubscriptionWithDetails): string {
     return "";
   }
 
-  return `${money(subscription.amountCents, subscription.currency)} ${intervalName(subscription.interval)}`;
+  const each = `${money(subscription.amountCents, subscription.currency)} ${intervalName(subscription.interval)}`;
+
+  if (subscription.quantity !== 1) {
+    return `${subscription.quantity} × ${each}`;
+  }
+
+  return each;
+}
+
+/* The day a trial ends, for a subscription that is in its trial. */
+function trialEnds(subscription: SubscriptionWithDetails): string {
+  if (subscription.status !== "trialing" || !subscription.trialEnd) {
+    return "";
+  }
+
+  return `Trial ends ${day(subscription.trialEnd)}`;
 }
 
 /**
  * Subscriptions as a table: the customer, the product and its price, the
- * status, and the day the paid period ends.
+ * status, and the day the paid period ends. A quantity other than 1 is
+ * written before the price, and a subscription in its trial has the day the
+ * trial ends beside its status.
  */
 <SubscriptionList (
   subscriptions: SubscriptionWithDetails[],
@@ -40,6 +57,7 @@ function price(subscription: SubscriptionWithDetails): string {
           <TableCell>{subscription.productName}</TableCell>
           <TableCell>
             <Badge variant={statusLook(subscription.status)}>{statusName(subscription.status)}</Badge>
+            <span e:if={trialEnds(subscription) !== ""} class="text-sm text-ink-soft"> {trialEnds(subscription)}</span>
           </TableCell>
           <TableCell>{day(subscription.currentPeriodEnd)}</TableCell>
           <TableCell>{day(subscription.canceledAt)}</TableCell>

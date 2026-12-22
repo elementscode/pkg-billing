@@ -17,11 +17,25 @@ migration in `src/migrations/` when the app installs the package.
 | `billing.products` | `name`, `kind` (`one_time` or `recurring`), `active`, `vendor`, `vendorId`. |
 | `billing.prices` | `productId`, `amountCents`, `currency`, `interval` (null, `month` or `year`), `active`, `vendor`, `vendorId`. |
 | `billing.customers` | `email`, `name`, `userId` (text, filled by the app, may be null), `vendor`, `vendorId`. |
-| `billing.subscriptions` | `customerId`, `priceId`, `status`, `currentPeriodEnd`, `canceledAt`, `vendor`, `vendorId`. |
+| `billing.subscriptions` | `customerId`, `priceId`, `status`, `currentPeriodEnd`, `canceledAt`, `startedAt`, `trialEnd`, `quantity`, `endedAt`, `vendor`, `vendorId`. |
 | `billing.payments` | `customerId`, `subscriptionId`, `occurredAt`, `grossCents`, `feeCents`, `taxCents`, `netCents`, `currency`, `description`, `vendor`, `vendorId`, `status` (`succeeded`, `partially_refunded`, `refunded`). |
 | `billing.refunds` | `paymentId`, `occurredAt`, `amountCents`, `feeRefundedCents`, `vendor`, `vendorId`. |
 | `billing.payouts` | `occurredAt`, `arrivalOn`, `amountCents`, `currency`, `vendor`, `vendorId`, `status`. |
 | `billing.events` | One row per vendor event that was handled: `vendor`, `vendorId`, `kind`. |
+
+A subscription has four fields that say when it ran and how much it is for.
+They were added by the second migration, so a row written before it has the
+dates null and `quantity` 1.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `startedAt` | `timestamptz`, may be null | When the subscription began. With a trial, the start of the trial. |
+| `trialEnd` | `timestamptz`, may be null | When the trial ends or ended. Null with no trial. |
+| `quantity` | `integer not null default 1` | How many of the price the subscription is for. Two licenses is 2. |
+| `endedAt` | `timestamptz`, may be null | When it stopped being a subscription. |
+
+`canceledAt` is when the cancellation was requested. A subscription canceled
+at the end of its period has `canceledAt` set and `endedAt` later.
 
 `vendor` is the vendor's name, such as `stripe`, and `vendorId` is the id of
 the record at that vendor. A row the app made itself has both empty. Payments,
@@ -112,8 +126,8 @@ interface CheckoutRequest {
   and the payment the refund belongs to.
 - `onPayout` is called the first time a payout is recorded.
 - `onSubscriptionChanged` is called when a subscription is added, and when the
-  status, the price, `currentPeriodEnd` or `canceledAt` of a subscription
-  changes.
+  status, the price, the quantity, `currentPeriodEnd`, `canceledAt`,
+  `startedAt`, `trialEnd` or `endedAt` of a subscription changes.
 - Billing calls each `on` hook inside the `db.tx()` that writes the row. The
   rows a hook writes commit with billing's row. When a hook throws, billing's
   row and the hook's rows are rolled back, and the error reaches the caller.
@@ -154,14 +168,14 @@ write `await` in front of each call.
 | `upsertProduct(input)` | Adds a product, or changes the product with the same `id` or the same `vendor` and `vendorId`. Returns the product. |
 | `upsertPrice(input)` | Adds or changes a price, found the same way. Returns the price. |
 | `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. A field left out keeps its value. Returns the customer. |
-| `upsertSubscription(input)` | Adds or changes a subscription and calls `onSubscriptionChanged` when the subscription is new or changed. Returns the subscription. |
+| `upsertSubscription(input)` | Adds or changes a subscription and calls `onSubscriptionChanged` when the subscription is new or changed. `customerId` and `status` are required. `priceId`, `currentPeriodEnd`, `canceledAt`, `startedAt`, `trialEnd`, `quantity` and `endedAt` are optional: one left out keeps the value the row has, and on a new row is null, with `quantity` 1. A date passed as null is cleared. Returns the subscription. |
 | `recordPayment(input)` | Records a payment once per `vendor` and `vendorId` and calls `onPaid`. Returns `{ record, isNew }`. |
 | `recordRefund(input)` | Records a refund once, sets the payment's status and calls `onRefunded`. Returns `{ record, isNew }`. |
 | `recordPayout(input)` | Records a payout once and calls `onPayout`. Returns `{ record, isNew }`. |
 | `recordEvent(vendor, vendorId, kind?)` | Marks a vendor event as handled. Returns true the first time and false after that. |
 | `startCheckout(priceId, buyer, urls?)` | Makes the buyer a customer and returns the URL from the `checkout` hook. |
 | `subscriptionOf(userId)` | The subscription of the customer with that `userId`, or undefined. A subscription that is being paid is returned before one that ended. |
-| `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, currency }` for the subscriptions whose status is `active`, `trialing` or `past_due`. A yearly price counts as a twelfth. |
+| `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, currency }` for the subscriptions whose status is `active`, `trialing` or `past_due`. Each subscription counts its price times its `quantity`, and a yearly price counts as a twelfth. |
 | `paymentsByMonth(months?, until?)` | One row per month, oldest first: `month`, `payments`, `grossCents`, `feeCents`, `netCents`, `refundedCents`. |
 | `listProducts()`, `listPrices(productId?)`, `listCustomers()`, `listSubscriptions()`, `listPayments(limit?)`, `listRefunds(paymentId?)`, `listPayouts()` | The rows of each table. Prices come with the product name, customers with their payment totals, subscriptions with customer, product and price, payments with the customer. |
 | `findProduct(id)`, `findPrice(id)`, `findCustomer(id)`, `findSubscription(id)`, `findPayment(id)`, `findRefund(id)`, `findPayout(id)` | The row with that id. Throws a `NotFoundError` when no row has the id. |
@@ -213,6 +227,10 @@ The Views are built from smaller templates, each exported the same way:
 `customer-list` (`CustomerList`), `product-list` (`ProductList`),
 `payout-list` (`PayoutList`), `revenue-summary` (`RevenueSummary`),
 `revenue-chart` (`RevenueChart`) and `billing-nav` (`BillingNav`).
+
+`SubscriptionList` writes a quantity other than 1 before the price, as in
+`2 × $50.00 per month`, and writes the day a trial ends beside the status of
+a subscription that is trialing.
 
 ## Tests
 

@@ -64,6 +64,10 @@ const SUBSCRIPTION: Sql = sql`
   status,
   currentPeriodEnd,
   canceledAt,
+  startedAt,
+  trialEnd,
+  quantity,
+  endedAt,
   vendor,
   vendorId
 `;
@@ -448,6 +452,10 @@ export function listSubscriptions(): SubscriptionWithDetails[] {
       s.status,
       s.currentPeriodEnd,
       s.canceledAt,
+      s.startedAt,
+      s.trialEnd,
+      s.quantity,
+      s.endedAt,
       s.vendor,
       s.vendorId,
       c.email as customerEmail,
@@ -504,6 +512,10 @@ export function subscriptionOf(userId: string): Subscription | undefined {
       s.status,
       s.currentPeriodEnd,
       s.canceledAt,
+      s.startedAt,
+      s.trialEnd,
+      s.quantity,
+      s.endedAt,
       s.vendor,
       s.vendorId
     from billing.subscriptions s
@@ -522,14 +534,22 @@ function sameTime(a: Date | null, b: Date | null): boolean {
 
 /**
  * Adds a subscription or changes the one it names, and returns the row.
- * When the row is new, or its status, price or dates changed,
- * `onSubscriptionChanged` is called in the same transaction.
+ * priceId, currentPeriodEnd, canceledAt, startedAt, trialEnd, quantity and
+ * endedAt keep the value the row has when they are left out. On a new row
+ * they are null, and quantity is 1. When the row is new, or its status,
+ * price, quantity or dates changed, `onSubscriptionChanged` is called in
+ * the same transaction.
  *
  * @server
  */
 export async function upsertSubscription(input: SubscriptionInput): Promise<Subscription> {
   const vendor = input.vendor ?? "";
   const vendorId = input.vendorId ?? "";
+  const quantity = input.quantity;
+
+  if (quantity !== undefined && (!Number.isInteger(quantity) || quantity < 0)) {
+    throw new ValidationError("A subscription's quantity must be a whole number, zero or more.");
+  }
 
   return await db.tx(async () => {
     const existing = input.id ? findSubscription(input.id) : findSubscriptionByVendorId(vendor, vendorId);
@@ -544,6 +564,10 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
           status = ${input.status},
           currentPeriodEnd = ${input.currentPeriodEnd === undefined ? existing.currentPeriodEnd : input.currentPeriodEnd},
           canceledAt = ${input.canceledAt === undefined ? existing.canceledAt : input.canceledAt},
+          startedAt = ${input.startedAt === undefined ? existing.startedAt : input.startedAt},
+          trialEnd = ${input.trialEnd === undefined ? existing.trialEnd : input.trialEnd},
+          quantity = ${quantity ?? existing.quantity},
+          endedAt = ${input.endedAt === undefined ? existing.endedAt : input.endedAt},
           vendor = ${input.vendor ?? existing.vendor},
           vendorId = ${input.vendorId ?? existing.vendorId}
         where id = ${existing.id}
@@ -558,6 +582,10 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
           status,
           currentPeriodEnd,
           canceledAt,
+          startedAt,
+          trialEnd,
+          quantity,
+          endedAt,
           vendor,
           vendorId
         ) values (
@@ -566,6 +594,10 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
           ${input.status},
           ${input.currentPeriodEnd ?? null},
           ${input.canceledAt ?? null},
+          ${input.startedAt ?? null},
+          ${input.trialEnd ?? null},
+          ${quantity ?? 1},
+          ${input.endedAt ?? null},
           ${vendor},
           ${vendorId}
         )
@@ -577,7 +609,11 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
       || existing.status !== saved.status
       || existing.priceId !== saved.priceId
       || !sameTime(existing.currentPeriodEnd, saved.currentPeriodEnd)
-      || !sameTime(existing.canceledAt, saved.canceledAt);
+      || !sameTime(existing.canceledAt, saved.canceledAt)
+      || !sameTime(existing.startedAt, saved.startedAt)
+      || !sameTime(existing.trialEnd, saved.trialEnd)
+      || existing.quantity !== saved.quantity
+      || !sameTime(existing.endedAt, saved.endedAt);
 
     const hook = billingHooks().onSubscriptionChanged;
 
@@ -986,8 +1022,9 @@ export async function startCheckout(priceId: string, buyer: Buyer, urls?: Checko
 /* Summaries */
 
 /**
- * Recurring revenue per month: the prices of the subscriptions that are
- * being paid, with a yearly price counted as a twelfth.
+ * Recurring revenue per month: the price times the quantity of each
+ * subscription that is being paid, with a yearly price counted as a
+ * twelfth.
  *
  * @server
  */
@@ -996,8 +1033,8 @@ export function monthlyRecurringRevenue(): RecurringRevenue {
     select
       coalesce(sum(
         case
-          when p.interval = 'year' then round(p.amountCents / 12.0)
-          else p.amountCents
+          when p.interval = 'year' then round(p.amountCents * s.quantity / 12.0)
+          else p.amountCents * s.quantity
         end
       ), 0)::float8 as monthlyCents,
       count(s.id)::int as subscriptions

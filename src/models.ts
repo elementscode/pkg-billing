@@ -57,6 +57,15 @@ export interface CustomerWithTotals extends Customer {
   grossCents: number;
 }
 
+/**
+ * A customer paying for a price again and again. startedAt is when it began,
+ * which is the start of the trial when it has one. trialEnd is when its
+ * trial ends or ended, and null with no trial. quantity is how many of the
+ * price it is for: two licenses is 2. canceledAt is when the cancellation
+ * was requested and endedAt is when it stopped being a subscription, so a
+ * subscription canceled at the end of its period has canceledAt set and
+ * endedAt later. startedAt is null for a row no one gave a start.
+ */
 export interface Subscription {
   id: string;
   customerId: string;
@@ -64,6 +73,10 @@ export interface Subscription {
   status: string;
   currentPeriodEnd: Date | null;
   canceledAt: Date | null;
+  startedAt: Date | null;
+  trialEnd: Date | null;
+  quantity: number;
+  endedAt: Date | null;
   vendor: string;
   vendorId: string;
 }
@@ -173,7 +186,11 @@ export interface CustomerInput {
   vendorId?: string;
 }
 
-/** A subscription to add or change, found by id or by vendor and vendorId. */
+/**
+ * A subscription to add or change, found by id or by vendor and vendorId.
+ * An optional field that is left out keeps the value the row has. On a new
+ * row it is null, and quantity is 1.
+ */
 export interface SubscriptionInput {
   id?: string;
   customerId: string;
@@ -181,6 +198,10 @@ export interface SubscriptionInput {
   status: string;
   currentPeriodEnd?: Date | null;
   canceledAt?: Date | null;
+  startedAt?: Date | null;
+  trialEnd?: Date | null;
+  quantity?: number;
+  endedAt?: Date | null;
   vendor?: string;
   vendorId?: string;
 }
@@ -263,7 +284,10 @@ export interface CheckoutUrls {
   cancelUrl?: string;
 }
 
-/** Recurring revenue per month from the subscriptions that are being paid. */
+/**
+ * Recurring revenue per month from the subscriptions that are being paid:
+ * each one's price times its quantity.
+ */
 export interface RecurringRevenue {
   monthlyCents: number;
   subscriptions: number;
