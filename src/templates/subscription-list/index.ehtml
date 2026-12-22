@@ -1,0 +1,51 @@
+import { Badge } from "@elements/ui/badge";
+import { Empty } from "@elements/ui/empty";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { day, intervalName, money, statusLook, statusName } from "../../format";
+import { SubscriptionWithDetails } from "../../models";
+
+function price(subscription: SubscriptionWithDetails): string {
+  if (!subscription.priceId) {
+    return "";
+  }
+
+  return `${money(subscription.amountCents, subscription.currency)} ${intervalName(subscription.interval)}`;
+}
+
+/**
+ * Subscriptions as a table: the customer, the product and its price, the
+ * status, and the day the paid period ends.
+ */
+<SubscriptionList (
+  subscriptions: SubscriptionWithDetails[],
+  path: string = "/billing",
+)>
+  <Empty e:if={subscriptions.length === 0} variant="outline" class="flex-none"
+         title="No subscriptions yet." description="A subscription appears here when a customer starts one." />
+  <Table e:if={subscriptions.length > 0} label="Subscriptions" class="billing-subscription-list">
+    <table>
+      <thead>
+        <tr>
+          <TableHead>Customer</TableHead>
+          <TableHead>Product</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead>Period ends</TableHead>
+          <TableHead>Canceled</TableHead>
+          <TableHead align="end">Price</TableHead>
+        </tr>
+      </thead>
+      <tbody>
+        <tr e:for={subscription of subscriptions}>
+          <TableCell>{subscription.customerEmail || subscription.customerName}</TableCell>
+          <TableCell>{subscription.productName}</TableCell>
+          <TableCell>
+            <Badge variant={statusLook(subscription.status)}>{statusName(subscription.status)}</Badge>
+          </TableCell>
+          <TableCell>{day(subscription.currentPeriodEnd)}</TableCell>
+          <TableCell>{day(subscription.canceledAt)}</TableCell>
+          <TableCell align="end">{price(subscription)}</TableCell>
+        </tr>
+      </tbody>
+    </table>
+  </Table>
+</SubscriptionList>

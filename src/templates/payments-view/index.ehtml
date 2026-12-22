@@ -1,0 +1,20 @@
+import { PaymentsViewData } from "../../models";
+import { PaymentList } from "../payment-list";
+
+/**
+ * The whole content of billing's payments page. data is what paymentsPage(req)
+ * returns.
+ */
+<PaymentsView (
+  data: PaymentsViewData,
+)>
+  <div class="billing-payments stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Billing</p>
+      <h1>Payments</h1>
+      <p class="lede">Every payment, with what the vendor kept and what reached the bank.</p>
+    </header>
+
+    <PaymentList payments={data.payments} path={data.path} />
+  </div>
+</PaymentsView>

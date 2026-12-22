@@ -1,0 +1,38 @@
+import { Card, CardContent } from "@elements/ui/card";
+import { OverviewViewData } from "../../models";
+import { PaymentList } from "../payment-list";
+import { RevenueChart } from "../revenue-chart";
+import { RevenueSummary } from "../revenue-summary";
+
+/**
+ * The whole content of billing's overview page. data is what overviewPage(req)
+ * returns.
+ */
+<OverviewView (
+  data: OverviewViewData,
+)>
+  <div class="billing-overview stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Billing</p>
+      <h1>Billing</h1>
+      <p class="lede">Recurring revenue, payments by month and the latest payments.</p>
+    </header>
+
+    <RevenueSummary revenue={data.revenue} months={data.months} />
+
+    <Card title="Payments by month">
+      <CardContent>
+        <RevenueChart months={data.months} currency={data.revenue.currency} />
+      </CardContent>
+    </Card>
+
+    <section class="stack is-md">
+      <div class="cluster is-lg justify-between items-end">
+        <h2>Recent payments</h2>
+        <a class="link-action" href={`${data.path}/payments`}>All payments</a>
+      </div>
+
+      <PaymentList payments={data.payments} path={data.path} />
+    </section>
+  </div>
+</OverviewView>

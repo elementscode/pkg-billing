@@ -1,4 +1,4 @@
-import { test, equal } from "@elements/app";
+import { Request, test, equal } from "@elements/app";
 import { configure } from "./configure";
 import { Payment, Refund, Subscription } from "./models";
 import {
@@ -19,6 +19,10 @@ import {
   upsertProduct,
   upsertSubscription,
 } from "./services";
+import { overviewPage, paymentsPage, productsPage } from "./pages";
+import OverviewPage from "./pages/overview/template";
+import PaymentsPage from "./pages/payments/template";
+import ProductsPage from "./pages/products/template";
 
 const PAID = {
   vendor: "testpay",
@@ -29,6 +33,8 @@ const PAID = {
   description: "Team plan",
 };
 
+/* The tests are nested in one block so they run one after another: they
+   share the hooks that configure() sets. */
 test("billing", () => {
   test("recordPayment sets net from gross and fee and calls onPaid once", async () => {
     const paid: Payment[] = [];
@@ -174,5 +180,63 @@ test("billing", () => {
       await startCheckout(price.id, { userId: "u1", email: "ada@example.com" }),
       "https://pay.example.com/Team/5000/u1",
     );
+  });
+
+  test("a page function refuses when the app passed no authorize", () => {
+    configure();
+
+    let message = "";
+
+    try {
+      overviewPage({} as Request);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    equal(message.includes("authorize"), true);
+  });
+
+  test("the overview page shows recurring revenue and links under the mount path", async () => {
+    configure({ path: "/money" }, { authorize: () => {} });
+
+    const product = upsertProduct({ name: "Team", kind: "recurring" });
+    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+    const ada = upsertCustomer({ email: "ada@example.com" });
+
+    await upsertSubscription({ customerId: ada.id, priceId: price.id, status: "active" });
+    await recordPayment({ ...PAID, customerId: ada.id });
+
+    const page = new OverviewPage({ data: overviewPage({} as Request) }).toHtml();
+
+    equal(page.includes("$50.00"), true);
+    equal(page.includes("1 paying subscription"), true);
+    equal(page.includes("href='/money/payments'"), true);
+    equal(page.includes("ada@example.com"), true);
+  });
+
+  test("the payments page lists gross, fee and net", async () => {
+    configure({}, { authorize: () => {} });
+
+    await recordPayment(PAID);
+
+    const page = new PaymentsPage({ data: paymentsPage({} as Request) }).toHtml();
+
+    equal(page.includes("$50.00"), true);
+    equal(page.includes("$1.75"), true);
+    equal(page.includes("$48.25"), true);
+  });
+
+  test("the products page has a row for each price", () => {
+    configure({}, { authorize: () => {} });
+
+    const product = upsertProduct({ name: "Team", kind: "recurring" });
+
+    upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+    upsertPrice({ productId: product.id, amountCents: 48000, interval: "year" });
+
+    const page = new ProductsPage({ data: productsPage({} as Request) }).toHtml();
+
+    equal(page.includes("$50.00 per month"), true);
+    equal(page.includes("$480.00 per year"), true);
   });
 });

@@ -272,6 +272,45 @@ export interface MonthOfPayments {
 }
 
 /**
+ * The attributes of each page's View template, as the page function with
+ * the same name returns them. path is where the app mounted billing's
+ * router.
+ */
+export interface OverviewViewData {
+  path: string;
+  revenue: RecurringRevenue;
+  months: MonthOfPayments[];
+  payments: PaymentWithCustomer[];
+}
+
+export interface PaymentsViewData {
+  path: string;
+  payments: PaymentWithCustomer[];
+}
+
+export interface SubscriptionsViewData {
+  path: string;
+  subscriptions: SubscriptionWithDetails[];
+}
+
+export interface CustomersViewData {
+  path: string;
+  currency: string;
+  customers: CustomerWithTotals[];
+}
+
+export interface ProductsViewData {
+  path: string;
+  products: Product[];
+  prices: PriceWithProduct[];
+}
+
+export interface PayoutsViewData {
+  path: string;
+  payouts: Payout[];
+}
+
+/**
  * Money is whole cents, as an integer, wherever it is stored, sent or added
  * up. Dollars exist only where an amount is drawn on screen.
  */

@@ -1,0 +1,19 @@
+import "./style.css";
+import { PaymentsViewData } from "../../models";
+import { BillingNav } from "../../templates/billing-nav";
+import { PaymentsView } from "../../templates/payments-view";
+
+<html lang="en" (
+  data: PaymentsViewData,
+)>
+  <head>
+    <title>Payments</title>
+    <meta name="description" content="Every payment, with what the vendor kept and what reached the bank.">
+  </head>
+  <body>
+    <main class="container stack is-xl">
+      <BillingNav path={data.path} active="payments" />
+      <PaymentsView {data} />
+    </main>
+  </body>
+</html>

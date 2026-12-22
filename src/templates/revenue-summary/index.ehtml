@@ -1,0 +1,50 @@
+import "./style.css";
+import { Card, CardContent } from "@elements/ui/card";
+import { money } from "../../format";
+import { MonthOfPayments, RecurringRevenue } from "../../models";
+
+/* The last month of the list is the current one. */
+function thisMonth(months: MonthOfPayments[]): MonthOfPayments | undefined {
+  return months.at(-1);
+}
+
+function subscriptionCount(revenue: RecurringRevenue): string {
+  if (revenue.subscriptions === 1) {
+    return "1 paying subscription";
+  }
+
+  return `${revenue.subscriptions} paying subscriptions`;
+}
+
+/**
+ * Three figures: recurring revenue per month, and the gross and net
+ * payments of the current month.
+ */
+<RevenueSummary (
+  revenue: RecurringRevenue,
+  months: MonthOfPayments[],
+)>
+  <div class="billing-revenue-summary">
+    <Card>
+      <CardContent class="stack is-xs">
+        <p class="eyebrow">Monthly recurring revenue</p>
+        <p class="billing-revenue-figure">{money(revenue.monthlyCents, revenue.currency)}</p>
+        <p class="text-muted">{subscriptionCount(revenue)}</p>
+      </CardContent>
+    </Card>
+    <Card>
+      <CardContent class="stack is-xs">
+        <p class="eyebrow">Paid this month</p>
+        <p class="billing-revenue-figure">{money(thisMonth(months)?.grossCents ?? 0, revenue.currency)}</p>
+        <p class="text-muted">{thisMonth(months)?.payments ?? 0} payments</p>
+      </CardContent>
+    </Card>
+    <Card>
+      <CardContent class="stack is-xs">
+        <p class="eyebrow">Net this month</p>
+        <p class="billing-revenue-figure">{money(thisMonth(months)?.netCents ?? 0, revenue.currency)}</p>
+        <p class="text-muted">{money(thisMonth(months)?.feeCents ?? 0, revenue.currency)} in fees</p>
+      </CardContent>
+    </Card>
+  </div>
+</RevenueSummary>

@@ -1,0 +1,37 @@
+import { Empty } from "@elements/ui/empty";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { money } from "../../format";
+import { CustomerWithTotals } from "../../models";
+
+/**
+ * Customers as a table: the email, the name, the number of their payments
+ * and what they have paid. `currency` is the currency the sum is written in.
+ */
+<CustomerList (
+  customers: CustomerWithTotals[],
+  currency: string = "usd",
+  path: string = "/billing",
+)>
+  <Empty e:if={customers.length === 0} variant="outline" class="flex-none"
+         title="No customers yet." description="A customer appears here with their first checkout." />
+  <Table e:if={customers.length > 0} label="Customers" class="billing-customer-list">
+    <table>
+      <thead>
+        <tr>
+          <TableHead>Email</TableHead>
+          <TableHead>Name</TableHead>
+          <TableHead align="end">Payments</TableHead>
+          <TableHead align="end">Paid</TableHead>
+        </tr>
+      </thead>
+      <tbody>
+        <tr e:for={customer of customers}>
+          <TableCell>{customer.email}</TableCell>
+          <TableCell>{customer.name}</TableCell>
+          <TableCell align="end">{customer.payments}</TableCell>
+          <TableCell align="end">{money(customer.grossCents, currency)}</TableCell>
+        </tr>
+      </tbody>
+    </table>
+  </Table>
+</CustomerList>

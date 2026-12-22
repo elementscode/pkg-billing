@@ -1,0 +1,20 @@
+import { CustomersViewData } from "../../models";
+import { CustomerList } from "../customer-list";
+
+/**
+ * The whole content of billing's customers page. data is what customersPage(req)
+ * returns.
+ */
+<CustomersView (
+  data: CustomersViewData,
+)>
+  <div class="billing-customers stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Billing</p>
+      <h1>Customers</h1>
+      <p class="lede">Every customer, with what they have paid.</p>
+    </header>
+
+    <CustomerList customers={data.customers} currency={data.currency} path={data.path} />
+  </div>
+</CustomersView>

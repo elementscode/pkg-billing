@@ -1,0 +1,55 @@
+import type { ChartConfig } from "@elements/ui/chart";
+import { BarChart } from "@elements/ui/chart-bar";
+import { monthName } from "../../format";
+import { MonthOfPayments, toDollars } from "../../models";
+
+/* Net and fees are stacked, so the height of a bar is the gross amount. */
+const CONFIG: ChartConfig = {
+  net: { label: "Net", color: "var(--chart-1)" },
+  fee: { label: "Fees", color: "var(--chart-2)" },
+};
+
+/** One month of the chart, in dollars. */
+interface MonthBar {
+  month: string;
+  net: number;
+  fee: number;
+}
+
+function bars(months: MonthOfPayments[]): MonthBar[] {
+  return months.map((each) => ({
+    month: monthName(each.month),
+    net: toDollars(each.netCents),
+    fee: toDollars(each.feeCents),
+  }));
+}
+
+function dollars(currency: string): Intl.NumberFormat {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: (currency || "usd").toUpperCase(),
+    maximumFractionDigits: 0,
+  });
+}
+
+/**
+ * Payments by month as stacked bars: what reached the bank and what the
+ * vendor kept. `months` is what paymentsByMonth() returns.
+ */
+<RevenueChart (
+  months: MonthOfPayments[],
+  currency: string = "usd",
+)>
+  <BarChart
+    class="billing-revenue-chart"
+    data={bars(months)}
+    config={CONFIG}
+    x="month"
+    stack="normal"
+    legend
+    label="Payments by month"
+    valueAxis={{ tickFormatter: (value: number) => dollars(currency).format(value) }}
+    tooltip={{ formatter: (value: unknown) => dollars(currency).format(Number(value)) }}
+    style="height: 16rem"
+  />
+</RevenueChart>

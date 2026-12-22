@@ -1,0 +1,8 @@
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  .billing-payment-id {
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+}

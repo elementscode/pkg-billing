@@ -1,0 +1,85 @@
+import { Badge } from "@elements/ui/badge";
+import { Empty } from "@elements/ui/empty";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { intervalName, money } from "../../format";
+import { PriceWithProduct, Product } from "../../models";
+
+/** One row of the table: a product with one of its prices, or with none. */
+interface ProductRow {
+  key: string;
+  product: Product;
+  price: PriceWithProduct | null;
+}
+
+function rows(products: Product[], prices: PriceWithProduct[]): ProductRow[] {
+  const all: ProductRow[] = [];
+
+  for (const product of products) {
+    const own = prices.filter((price) => price.productId === product.id);
+
+    if (own.length === 0) {
+      all.push({ key: product.id, product, price: null });
+    }
+
+    for (const price of own) {
+      all.push({ key: price.id, product, price });
+    }
+  }
+
+  return all;
+}
+
+function amount(price: PriceWithProduct | null): string {
+  if (!price) {
+    return "";
+  }
+
+  return `${money(price.amountCents, price.currency)} ${intervalName(price.interval)}`;
+}
+
+function kindName(product: Product): string {
+  if (product.kind === "recurring") {
+    return "Recurring";
+  }
+
+  return "One time";
+}
+
+function isActive(row: ProductRow): boolean {
+  return row.product.active && (row.price === null || row.price.active);
+}
+
+/**
+ * Products and their prices as a table, one row per price.
+ */
+<ProductList (
+  products: Product[],
+  prices: PriceWithProduct[],
+  path: string = "/billing",
+)>
+  <Empty e:if={products.length === 0} variant="outline" class="flex-none"
+         title="No products yet." description="Add a product with upsertProduct, or import them from the payment vendor." />
+  <Table e:if={products.length > 0} label="Products and prices" class="billing-product-list">
+    <table>
+      <thead>
+        <tr>
+          <TableHead>Product</TableHead>
+          <TableHead>Kind</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead align="end">Price</TableHead>
+        </tr>
+      </thead>
+      <tbody>
+        <tr e:for={row of rows(products, prices)}>
+          <TableCell>{row.product.name}</TableCell>
+          <TableCell>{kindName(row.product)}</TableCell>
+          <TableCell>
+            <Badge e:if={isActive(row)} variant="success">Active</Badge>
+            <Badge e:if={!isActive(row)} variant="neutral">Archived</Badge>
+          </TableCell>
+          <TableCell align="end">{amount(row.price)}</TableCell>
+        </tr>
+      </tbody>
+    </table>
+  </Table>
+</ProductList>

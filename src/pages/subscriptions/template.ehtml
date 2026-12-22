@@ -1,0 +1,19 @@
+import "./style.css";
+import { SubscriptionsViewData } from "../../models";
+import { BillingNav } from "../../templates/billing-nav";
+import { SubscriptionsView } from "../../templates/subscriptions-view";
+
+<html lang="en" (
+  data: SubscriptionsViewData,
+)>
+  <head>
+    <title>Subscriptions</title>
+    <meta name="description" content="Every subscription, with its customer, price and status.">
+  </head>
+  <body>
+    <main class="container stack is-xl">
+      <BillingNav path={data.path} active="subscriptions" />
+      <SubscriptionsView {data} />
+    </main>
+  </body>
+</html>

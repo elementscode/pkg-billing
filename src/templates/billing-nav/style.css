@@ -1,0 +1,25 @@
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  .billing-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-5);
+    padding-block: var(--space-4);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .billing-nav-link {
+    color: var(--ink-soft);
+    text-decoration: none;
+  }
+
+  .billing-nav-link:hover,
+  .billing-nav-link[aria-current="page"] {
+    color: var(--ink);
+  }
+
+  .billing-nav-link[aria-current="page"] {
+    font-weight: var(--weight-strong);
+  }
+}

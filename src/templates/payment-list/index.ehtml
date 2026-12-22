@@ -1,0 +1,53 @@
+import "./style.css";
+import { Badge } from "@elements/ui/badge";
+import { Empty } from "@elements/ui/empty";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { day, money, statusLook, statusName } from "../../format";
+import { PaymentWithCustomer } from "../../models";
+
+function payer(payment: PaymentWithCustomer): string {
+  return payment.customerEmail || payment.customerName || "No customer";
+}
+
+/**
+ * Payments as a table: the day, who paid, what for, and the gross, fee and
+ * net amounts. `path` is where the app mounted billing's router.
+ */
+<PaymentList (
+  payments: PaymentWithCustomer[],
+  path: string = "/billing",
+)>
+  <Empty e:if={payments.length === 0} variant="outline" class="flex-none"
+         title="No payments yet." description="A payment appears here when the payment vendor reports it." />
+  <Table e:if={payments.length > 0} label="Payments" class="billing-payment-list">
+    <table>
+      <thead>
+        <tr>
+          <TableHead>Day</TableHead>
+          <TableHead>Customer</TableHead>
+          <TableHead>Description</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead align="end">Gross</TableHead>
+          <TableHead align="end">Fee</TableHead>
+          <TableHead align="end">Net</TableHead>
+        </tr>
+      </thead>
+      <tbody>
+        <tr e:for={payment of payments}>
+          <TableCell>{day(payment.occurredAt)}</TableCell>
+          <TableCell>{payer(payment)}</TableCell>
+          <TableCell>
+            {payment.description}
+            <span class="billing-payment-id">{payment.vendorId}</span>
+          </TableCell>
+          <TableCell>
+            <Badge variant={statusLook(payment.status)}>{statusName(payment.status)}</Badge>
+          </TableCell>
+          <TableCell align="end">{money(payment.grossCents, payment.currency)}</TableCell>
+          <TableCell align="end">{money(payment.feeCents, payment.currency)}</TableCell>
+          <TableCell align="end">{money(payment.netCents, payment.currency)}</TableCell>
+        </tr>
+      </tbody>
+    </table>
+  </Table>
+</PaymentList>

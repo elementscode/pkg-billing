@@ -1,0 +1,19 @@
+import "./style.css";
+import { CustomersViewData } from "../../models";
+import { BillingNav } from "../../templates/billing-nav";
+import { CustomersView } from "../../templates/customers-view";
+
+<html lang="en" (
+  data: CustomersViewData,
+)>
+  <head>
+    <title>Customers</title>
+    <meta name="description" content="Every customer, with what they have paid.">
+  </head>
+  <body>
+    <main class="container stack is-xl">
+      <BillingNav path={data.path} active="customers" />
+      <CustomersView {data} />
+    </main>
+  </body>
+</html>

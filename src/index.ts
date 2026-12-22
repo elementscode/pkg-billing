@@ -1,6 +1,14 @@
 export { configure, BillingHooks, BillingOptions } from "./configure";
 export * from "./models";
 export {
+  customersPage,
+  overviewPage,
+  paymentsPage,
+  payoutsPage,
+  productsPage,
+  subscriptionsPage,
+} from "./pages";
+export {
   findCustomer,
   findCustomerByUserId,
   findCustomerByVendorId,

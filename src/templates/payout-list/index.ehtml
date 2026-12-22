@@ -1,0 +1,39 @@
+import { Badge } from "@elements/ui/badge";
+import { Empty } from "@elements/ui/empty";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { day, money, statusLook, statusName } from "../../format";
+import { Payout } from "../../models";
+
+/**
+ * Payouts to the bank as a table: the day it was sent, the day it arrives,
+ * the status and the amount.
+ */
+<PayoutList (
+  payouts: Payout[],
+  path: string = "/billing",
+)>
+  <Empty e:if={payouts.length === 0} variant="outline" class="flex-none"
+         title="No payouts yet." description="A payout appears here when the payment vendor sends money to the bank." />
+  <Table e:if={payouts.length > 0} label="Payouts" class="billing-payout-list">
+    <table>
+      <thead>
+        <tr>
+          <TableHead>Sent</TableHead>
+          <TableHead>Arrives</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead align="end">Amount</TableHead>
+        </tr>
+      </thead>
+      <tbody>
+        <tr e:for={payout of payouts}>
+          <TableCell>{day(payout.occurredAt)}</TableCell>
+          <TableCell>{day(payout.arrivalOn)}</TableCell>
+          <TableCell>
+            <Badge variant={statusLook(payout.status)}>{statusName(payout.status)}</Badge>
+          </TableCell>
+          <TableCell align="end">{money(payout.amountCents, payout.currency)}</TableCell>
+        </tr>
+      </tbody>
+    </table>
+  </Table>
+</PayoutList>

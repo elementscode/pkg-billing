@@ -1,0 +1,20 @@
+import { PayoutsViewData } from "../../models";
+import { PayoutList } from "../payout-list";
+
+/**
+ * The whole content of billing's payouts page. data is what payoutsPage(req)
+ * returns.
+ */
+<PayoutsView (
+  data: PayoutsViewData,
+)>
+  <div class="billing-payouts stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Billing</p>
+      <h1>Payouts</h1>
+      <p class="lede">Money the payment vendor sent to the bank.</p>
+    </header>
+
+    <PayoutList payouts={data.payouts} path={data.path} />
+  </div>
+</PayoutsView>

@@ -1,0 +1,19 @@
+import "./style.css";
+import { OverviewViewData } from "../../models";
+import { BillingNav } from "../../templates/billing-nav";
+import { OverviewView } from "../../templates/overview-view";
+
+<html lang="en" (
+  data: OverviewViewData,
+)>
+  <head>
+    <title>Billing</title>
+    <meta name="description" content="Recurring revenue, payments by month and the latest payments.">
+  </head>
+  <body>
+    <main class="container stack is-xl">
+      <BillingNav path={data.path} active="overview" />
+      <OverviewView {data} />
+    </main>
+  </body>
+</html>

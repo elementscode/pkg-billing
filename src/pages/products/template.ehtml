@@ -1,0 +1,19 @@
+import "./style.css";
+import { ProductsViewData } from "../../models";
+import { BillingNav } from "../../templates/billing-nav";
+import { ProductsView } from "../../templates/products-view";
+
+<html lang="en" (
+  data: ProductsViewData,
+)>
+  <head>
+    <title>Products</title>
+    <meta name="description" content="What the business sells, and each price.">
+  </head>
+  <body>
+    <main class="container stack is-xl">
+      <BillingNav path={data.path} active="products" />
+      <ProductsView {data} />
+    </main>
+  </body>
+</html>
