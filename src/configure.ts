@@ -122,8 +122,26 @@ export function billingHooks(): BillingHooks {
 }
 
 /**
+ * Returns the value of a hook that may be async. A hook the app passes can
+ * query the database, and the build then makes it async. The build awaits
+ * this call, so the functions that call hooks are written like the rest of
+ * the package, without `await`.
+ *
+ * @redirect to=settleAsync
+ */
+export function settle<T>(value: T | Promise<T>): T {
+  return value as T;
+}
+
+export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
+  return await value;
+}
+
+/**
  * Throws unless the app's `authorize` hook allows the current session to
- * take the action.
+ * take the action. The hook's answer is waited for, so a hook that reads
+ * the user's roles from the database refuses before anything is loaded or
+ * written.
  *
  * @server
  */
@@ -132,7 +150,7 @@ export function authorize(action: BillingAction): void {
     throw new ForbiddenError("@elements/billing: pass an authorize function to billing.configure() to allow access.");
   }
 
-  hooks.authorize(action);
+  settle(hooks.authorize(action));
 }
 
 /*
