@@ -270,6 +270,17 @@ test("billing paging", () => {
 
     equal(page.includes(`/money/payments?q=${MARK}&amp;status=succeeded&amp;page=1`), true);
     equal(page.includes("40 payments"), true);
+    equal(page.includes("/books/entries/"), false);
+
+    // An app that links each payment to a record of its own sets the column's heading and the links.
+    const first = data.payments[0].id;
+    const linked = new PaymentsPage({
+      data: { ...data, linksLabel: "Entry", links: { [first]: { href: `/books/entries/${first}`, text: "E-0001" } } },
+    }).toHtml();
+
+    equal(linked.includes(">Entry<"), true);
+    equal(linked.includes(`href='/books/entries/${first}'`), true);
+    equal(linked.split("/books/entries/").length, 2);
 
     // A status no payment has is every status, and a page that is not a number is the first.
     const loose = loadPayments(asking({ q: MARK, status: "nonsense", page: "x" }), RES);

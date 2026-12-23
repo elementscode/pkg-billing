@@ -777,6 +777,14 @@ The page templates are built from smaller templates, each exported as
 (`CustomerSubscriptions`), `customer-activity` (`CustomerActivityList`) and
 `customer-lifetime` (`CustomerLifetimeSummary`).
 
+An app can link each row of the payments page and the payouts page to a
+record of its own, such as the journal entry the app posted for the row.
+The app's route sets two fields on the data `load` returned before it
+passes the data to the template: `linksLabel`, the heading of the column,
+and `links`, a `RowLink` (`{ href, text }`) for each row by the row's id.
+`PaymentList` and `PayoutList` take the same two as attributes. With no
+`linksLabel` the table has no such column.
+
 `SubscriptionList` writes a quantity other than 1 before the price, as in
 `2 × $50.00 per month`, and writes the day a trial ends after the status of
 a subscription that is trialing.

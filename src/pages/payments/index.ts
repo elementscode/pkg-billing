@@ -1,6 +1,6 @@
 import { Request, Response } from "@elements/app";
 import { authorize, billingOptions } from "../../configure";
-import { BillingAction, PaymentState, PaymentWithCustomer } from "../../models";
+import { BillingAction, PaymentState, PaymentWithCustomer, RowLink } from "../../models";
 import { queryMember, queryPage, queryValue } from "../../query";
 import { pagePayments } from "../../services";
 
@@ -10,7 +10,10 @@ import { pagePayments } from "../../services";
  * in the page start with it. text and state are the filter that was asked
  * for, and state is "" for every state. payments is one page of the
  * payments that match, total is the count of all that match, and page and
- * pages say which page it is.
+ * pages say which page it is. linksLabel and links are set by an app that
+ * links each payment to a record of its own: linksLabel is the heading of
+ * the column of links, and links has the link of each payment by its id.
+ * load leaves both out, and the page then has no such column.
  */
 export interface PaymentsData {
   title: string;
@@ -22,6 +25,8 @@ export interface PaymentsData {
   page: number;
   pages: number;
   pageSize: number;
+  linksLabel?: string;
+  links?: Record<string, RowLink>;
 }
 
 /**

@@ -40,7 +40,8 @@ function filtered(data: PaymentsData): boolean {
         <Button slot="actions" type="submit" variant="outline">Filter</Button>
       </ToolbarForm>
 
-      <PaymentList payments={data.payments} path={data.path} />
+      <PaymentList payments={data.payments} path={data.path}
+                   linksLabel={data.linksLabel ?? ""} links={data.links ?? {}} />
     </TableFrame>
   </div>
 </Payments>

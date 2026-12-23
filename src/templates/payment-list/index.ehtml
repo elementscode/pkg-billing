@@ -3,7 +3,7 @@ import { Badge } from "@elements/ui/badge";
 import { Empty } from "@elements/ui/empty";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { day, money, statusLook, statusName } from "../../format";
-import { PaymentWithCustomer } from "../../models";
+import { PaymentWithCustomer, RowLink } from "../../models";
 
 function payer(payment: PaymentWithCustomer): string {
   return payment.customerEmail || payment.customerName || "No customer";
@@ -11,11 +11,15 @@ function payer(payment: PaymentWithCustomer): string {
 
 /**
  * Payments as a table: the day, who paid, what for, and the gross, fee and
- * net amounts. `path` is the billing path from the app's config.
+ * net amounts. `path` is the billing path from the app's config. With a
+ * `linksLabel` the table ends with a column of that heading, and a payment
+ * whose id is in `links` has its link there.
  */
 <PaymentList (
   payments: PaymentWithCustomer[],
   path: string = "/billing",
+  linksLabel: string = "",
+  links: Record<string, RowLink> = {},
 )>
   <Empty e:if={payments.length === 0} variant="outline" class="flex-none"
          title="No payments yet." description="A payment appears here when the payment vendor reports it." />
@@ -30,6 +34,7 @@ function payer(payment: PaymentWithCustomer): string {
           <TableHead align="end">Gross</TableHead>
           <TableHead align="end">Fee</TableHead>
           <TableHead align="end">Net</TableHead>
+          <TableHead e:if={linksLabel !== ""}>{linksLabel}</TableHead>
         </tr>
       </thead>
       <tbody>
@@ -46,6 +51,9 @@ function payer(payment: PaymentWithCustomer): string {
           <TableCell align="end">{money(payment.grossCents, payment.currency)}</TableCell>
           <TableCell align="end">{money(payment.feeCents, payment.currency)}</TableCell>
           <TableCell align="end">{money(payment.netCents, payment.currency)}</TableCell>
+          <TableCell e:if={linksLabel !== ""}>
+            <a e:if={links[payment.id]} class="link-action font-mono" href={links[payment.id].href}>{links[payment.id].text}</a>
+          </TableCell>
         </tr>
       </tbody>
     </table>

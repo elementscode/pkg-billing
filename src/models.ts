@@ -204,6 +204,16 @@ export interface CustomerActivity {
 }
 
 /**
+ * A link an app gives one row of a list, to a record of its own that the
+ * row belongs with, such as the row's journal entry. text is what the link
+ * reads.
+ */
+export interface RowLink {
+  href: string;
+  text: string;
+}
+
+/**
  * What a customer has paid in all. paidCents is the gross of their
  * payments, refundedCents is what was refunded, and keptCents is paid less
  * refunded. It is not named netCents, because a payment's netCents is its

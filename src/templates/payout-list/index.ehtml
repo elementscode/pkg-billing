@@ -2,15 +2,19 @@ import { Badge } from "@elements/ui/badge";
 import { Empty } from "@elements/ui/empty";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { day, money, statusLook, statusName } from "../../format";
-import { Payout } from "../../models";
+import { Payout, RowLink } from "../../models";
 
 /**
  * Payouts to the bank as a table: the day it was sent, the day it arrives,
- * the status and the amount.
+ * the status and the amount. With a `linksLabel` the table ends with a
+ * column of that heading, and a payout whose id is in `links` has its link
+ * there.
  */
 <PayoutList (
   payouts: Payout[],
   path: string = "/billing",
+  linksLabel: string = "",
+  links: Record<string, RowLink> = {},
 )>
   <Empty e:if={payouts.length === 0} variant="outline" class="flex-none"
          title="No payouts yet." description="A payout appears here when the payment vendor sends money to the bank." />
@@ -22,6 +26,7 @@ import { Payout } from "../../models";
           <TableHead>Arrives</TableHead>
           <TableHead>Status</TableHead>
           <TableHead align="end">Amount</TableHead>
+          <TableHead e:if={linksLabel !== ""}>{linksLabel}</TableHead>
         </tr>
       </thead>
       <tbody>
@@ -32,6 +37,9 @@ import { Payout } from "../../models";
             <Badge variant={statusLook(payout.status)}>{statusName(payout.status)}</Badge>
           </TableCell>
           <TableCell align="end">{money(payout.amountCents, payout.currency)}</TableCell>
+          <TableCell e:if={linksLabel !== ""}>
+            <a e:if={links[payout.id]} class="link-action font-mono" href={links[payout.id].href}>{links[payout.id].text}</a>
+          </TableCell>
         </tr>
       </tbody>
     </table>

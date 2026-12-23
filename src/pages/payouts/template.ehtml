@@ -32,7 +32,8 @@ const STATUSES = statusOptions(Object.values(PayoutStatus));
         <Button slot="actions" type="submit" variant="outline">Filter</Button>
       </ToolbarForm>
 
-      <PayoutList payouts={data.payouts} path={data.path} />
+      <PayoutList payouts={data.payouts} path={data.path}
+                  linksLabel={data.linksLabel ?? ""} links={data.links ?? {}} />
     </TableFrame>
   </div>
 </Payouts>
