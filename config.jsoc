@@ -1,5 +1,6 @@
 {
   name: "@elements/billing",
+  description: "Billing records: products, prices, customers, subscriptions, payments, refunds and payouts, with the pages that list them.",
   version: "0.1.0",
 
   package: {

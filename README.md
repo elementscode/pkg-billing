@@ -7,6 +7,351 @@ records by calling the functions this package exports. The package does not
 import a ledger: the app posts journal entries from the hooks. Money is stored
 as an integer number of cents.
 
+## Add to an App
+
+Each block below is copied from the `saas` reference app, where the build
+type checks it, unless the text above the block names another file.
+
+### Install
+
+```bash Terminal
+elements install @elements/billing
+```
+
+Billing records payments and starts none. To take payments, also install a
+vendor package such as `@elements/billing-stripe`.
+
+### Config Keys
+
+```jsoc config.jsoc
+billing: {
+  path: "/b/billing",
+  currency: "USD",
+},
+```
+
+`path` is the path the app routes billing's overview page at, and every link
+in billing's pages starts with it. `currency` is the ISO 4217 code, in
+capitals, of a price or payment recorded without a currency. Both keys work
+in development with no value: `path` is `"/billing"` and `currency` is
+`"USD"` when the key is left out. Neither key needs another value in
+production.
+
+### The `configure` Call
+
+The call goes in the app's `setup/packages.ts`, which the web server, the job
+worker and the tests all run.
+
+```ts setup/packages.ts
+import config from "#config";
+import * as ledger from "@elements/accounting-ledger";
+import * as billing from "@elements/billing";
+import { PayoutStatus } from "@elements/billing/models";
+import * as billingStripe from "@elements/billing-stripe";
+import { paymentPosting, payoutPosting, refundPosting } from "#app/shared/books/postings";
+import { forgetCheckouts } from "#app/shared/checkout";
+import { deliverPlan } from "#app/shared/delivery";
+import { authorizeBilling } from "#app/shared/guard";
+
+/* The calendar day of a time, as "2026-12-14", for a journal entry's date. */
+function dayOf(time: Date): string {
+  return time.toISOString().slice(0, 10);
+}
+
+/* True for a payout that did not reach the bank. */
+function didNotArrive(status: PayoutStatus): boolean {
+  return status === PayoutStatus.Failed || status === PayoutStatus.Canceled;
+}
+
+billing.configure(config.billing, {
+  authorize: authorizeBilling,
+  onPlanChanged: (change) => {
+    deliverPlan(change);
+    forgetCheckouts(change.userId);
+  },
+  onProductSaved: billingStripe.pushProduct,
+  onPriceSaved: billingStripe.pushPrice,
+  productUrl: billingStripe.productUrl,
+  priceUrl: billingStripe.priceUrl,
+
+  onPaid: (payment) => {
+    ledger.post(
+      paymentPosting({
+        id: payment.id,
+        occurredOn: dayOf(payment.occurredAt),
+        description: payment.description ?? "",
+        grossCents: payment.grossCents,
+        feeCents: payment.feeCents,
+        taxCents: payment.taxCents,
+      }),
+    );
+  },
+
+  onRefunded: (refund, payment) => {
+    ledger.post(
+      refundPosting({
+        id: refund.id,
+        occurredOn: dayOf(refund.occurredAt),
+        description: `Refund, ${payment.description ?? "payment"}`,
+        amountCents: refund.amountCents,
+        feeRefundedCents: refund.feeRefundedCents,
+      }),
+    );
+  },
+
+  onPayout: (payout) => {
+    ledger.post(
+      payoutPosting({
+        id: payout.id,
+        occurredOn: dayOf(payout.occurredAt),
+        amountCents: payout.amountCents,
+      }),
+    );
+  },
+
+  // A payout that failed or was called off after it was recorded never
+  // reached the bank, so its journal entry is reversed. Posting a payout
+  // that is already posted writes nothing and returns the entry's id.
+  onPayoutChanged: ({ payout, previousStatus }) => {
+    if (didNotArrive(payout.status) && !didNotArrive(previousStatus)) {
+      const posted = ledger.post(
+        payoutPosting({
+          id: payout.id,
+          occurredOn: dayOf(payout.occurredAt),
+          amountCents: payout.amountCents,
+        }),
+      );
+
+      ledger.reverse(posted);
+    }
+  },
+});
+```
+
+Every hook is optional, and an app passes only the hooks for the packages it
+installs. With no `authorize` hook, billing refuses every page and every
+function that changes a product or a price.
+
+### Routes and Menu Entries
+
+Billing has seven pages and no router. The app routes each page it shows in
+`index.ts`, under the `path` key.
+
+```ts index.ts
+import billingOverview from "#app/pages/billing/overview";
+import billingPayments from "#app/pages/billing/payments";
+import billingSubscriptions from "#app/pages/billing/subscriptions";
+import billingCustomers from "#app/pages/billing/customers";
+import billingCustomer from "#app/pages/billing/customer";
+import billingProducts from "#app/pages/billing/products";
+import billingPayouts from "#app/pages/billing/payouts";
+
+app.route("/b/billing", billingOverview);
+app.route("/b/billing/payments", billingPayments);
+app.route("/b/billing/subscriptions", billingSubscriptions);
+app.route("/b/billing/customers", billingCustomers);
+app.route("/b/billing/customers/:id", billingCustomer);
+app.route("/b/billing/products", billingProducts);
+app.route("/b/billing/payouts", billingPayouts);
+```
+
+Each route is a wrapper page of the app: a folder with two files. `index.ts`
+calls the package's `load(req, res)`, and `template.ehtml` holds `<html>`,
+the app's layout and the package's template. The customers page of the
+`saas` app is below. The other six pages differ only in the page's name:
+`overview` (`Overview`, `OverviewData`), `payments` (`Payments`,
+`PaymentsData`), `subscriptions` (`Subscriptions`, `SubscriptionsData`),
+`customer` (`Customer`, `CustomerData`), `products` (`Products`,
+`ProductsData`) and `payouts` (`Payouts`, `PayoutsData`). `shellFor`,
+`Shell`, `SiteLayout`, the favicon and `style.css` are the app's own files.
+
+```ts app/pages/billing/customers/index.ts
+import { Request, Response } from "@elements/app";
+import load from "@elements/billing/pages/customers";
+import { shellFor } from "#app/shared/shell";
+import html from "./template";
+
+export default function route(req: Request, res: Response) {
+  return new html({
+    shell: shellFor(req),
+    data: load(req, res),
+  });
+}
+```
+
+```ehtml app/pages/billing/customers/template.ehtml
+import "./style.css";
+import favicon from "#app/shared/assets/favicons/favicon.svg";
+import type { CustomersData } from "@elements/billing/pages/customers";
+import { Customers } from "@elements/billing/pages/customers/template";
+import { Shell } from "#app/shared/site";
+import { SiteLayout } from "#app/shared/templates/site-layout";
+
+<html lang="en" class="page-billing-customers" (
+  shell: Shell = { sidebarOpen: true, userName: "" },
+  data: CustomersData,
+)>
+  <head>
+    <title>{data.title}</title>
+    <meta name="description" content="Every customer.">
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+  </head>
+  <body>
+    <SiteLayout {shell} active="customers">
+      <Customers {data} />
+    </SiteLayout>
+  </body>
+</html>
+```
+
+The menu entries go in the list of the app's menu file,
+`app/shared/templates/site-layout/index.ehtml`. The customer page has no
+entry, because the customers page links to it.
+
+```ts app/shared/templates/site-layout/index.ehtml
+{
+  label: "Revenue",
+  pages: [
+    { page: "billing", label: "Billing", href: "/b/billing", icon: "sparkles" },
+    { page: "payments", label: "Payments", href: "/b/billing/payments", icon: "file-text" },
+    { page: "subscriptions", label: "Subscriptions", href: "/b/billing/subscriptions", icon: "refresh-cw" },
+    { page: "customers", label: "Customers", href: "/b/billing/customers", icon: "user" },
+    { page: "products", label: "Products", href: "/b/billing/products", icon: "square" },
+    { page: "payouts", label: "Payouts", href: "/b/billing/payouts", icon: "arrow-right" },
+  ],
+},
+```
+
+### Hooks
+
+`authorize` connects billing to the package that signs people in. Billing
+passes the hook a `BillingAction` and allows the action only when the hook
+returns `true`. The `saas` app keeps one row for each action in
+`app/shared/guard.ts`, and `@elements/auth` checks the signed-in user's
+roles. `FINANCE` is the app's list of role names, `["employee", "finance"]`.
+
+```ts app/shared/guard.ts
+import { BillingAction } from "@elements/billing/models";
+import * as auth from "@elements/auth";
+import { FINANCE } from "./access";
+
+const BILLING: Record<BillingAction, string[]> = {
+  [BillingAction.Read]: FINANCE,
+  [BillingAction.Import]: FINANCE,
+  [BillingAction.ManageCatalog]: FINANCE,
+};
+
+/** @server */
+export function authorizeBilling(action: BillingAction): boolean {
+  auth.requireRoles(BILLING[action]);
+
+  return true;
+}
+```
+
+`onPaid`, `onRefunded`, `onPayout` and `onPayoutChanged` connect billing to
+`@elements/accounting-ledger`. Billing calls each hook inside the database
+transaction that writes the payment, refund or payout, so the journal entry
+commits with the row. In the `configure` call above each hook passes the
+amounts to a function of the app that returns the journal entry, and
+`ledger.post` writes the entry. The function for a payment, from
+`app/shared/books/postings.ts` of the `saas` app, is below. `CODES` is the
+app's list of ledger account codes.
+
+```ts app/shared/books/postings.ts
+import type { Posting } from "@elements/accounting-ledger/models";
+import { CODES } from "./chart";
+
+/** A payment as billing reports it, in cents. */
+export interface PaidAmounts {
+  id: string;
+  occurredOn: string;
+  description: string;
+  grossCents: number;
+  feeCents: number;
+  taxCents: number;
+}
+
+export function paymentPosting(payment: PaidAmounts): Posting {
+  const netCents = payment.grossCents - payment.feeCents;
+
+  return {
+    postedOn: payment.occurredOn,
+    memo: payment.description || "Stripe payment",
+    source: "billing.payment",
+    sourceId: payment.id,
+    lines: [
+      { code: CODES.stripeBalance, debitCents: netCents, creditCents: 0 },
+      { code: CODES.processingFees, debitCents: payment.feeCents, creditCents: 0 },
+      { code: CODES.subscriptions, debitCents: 0, creditCents: payment.grossCents - payment.taxCents },
+      { code: CODES.salesTaxPayable, debitCents: 0, creditCents: payment.taxCents },
+    ],
+  };
+}
+```
+
+`onPlanChanged` connects billing to the app's own product. Billing calls the
+hook when a user's plan starts, changes or stops running, and the app gives
+the user what the plan pays for or takes it away. `deliverPlan` of the `saas`
+app, in `app/shared/delivery.ts`, keeps one row in the app's `workspaces`
+table for each user with a running plan. `forgetCheckouts` is the app's
+function that deletes the Stripe Checkout sessions it saved for the user.
+
+```ts app/shared/delivery.ts
+import { db } from "@elements/app";
+import type { PlanChange } from "@elements/billing";
+
+/** @server */
+export function deliverPlan(change: PlanChange): void {
+  if (!change.current) {
+    db.query`
+      delete from workspaces
+      where userId = ${change.userId}
+    `;
+
+    return;
+  }
+
+  db.query`
+    insert into workspaces (
+      userId,
+      planName,
+      seats
+    ) values (
+      ${change.userId},
+      ${change.current.productName},
+      ${change.current.quantity}
+    )
+    on conflict (userId) do update
+    set planName = excluded.planName,
+        seats = excluded.seats
+  `;
+}
+```
+
+`onProductSaved`, `onPriceSaved`, `productUrl` and `priceUrl` connect billing
+to a vendor package. `@elements/billing-stripe` exports a function for each,
+as in the `configure` call above. A product or price saved on the products
+page is then created or changed in Stripe by the same action, and the page
+links each row to its page in the Stripe dashboard.
+
+`onSubscriptionChanged` reports every subscription that is added or changed.
+No reference app passes it. The call below is the one billing's own test in
+`src/test.ts` compiles: it keeps each subscription the hook is given.
+
+```ts
+import { configure } from "@elements/billing";
+import type { Subscription } from "@elements/billing";
+
+const changes: Subscription[] = [];
+
+configure({}, {
+  onSubscriptionChanged: (subscription) => {
+    changes.push(subscription);
+  },
+});
+```
+
 ## Tables
 
 The tables are in the `billing` Postgres schema. The build applies the
@@ -52,7 +397,7 @@ events always have both.
 constraint refuses `usd`.
 
 `billing.customers.userId` is the id of the app's user, such as
-`identity.users.id`. The app fills the column. The column has no foreign key,
+`auth.users.id`. The app fills the column. The column has no foreign key,
 because the users table belongs to another package. No two customers have the
 same `userId`. A customer's `email` and `name` are null when no one gave one.
 
@@ -108,67 +453,10 @@ revenue it passes to another package's hook.
 | `monthlyCents(amountCents, interval, quantity?)` | The price times the quantity for a monthly price. For a yearly price, the price times the quantity, divided by 12 and rounded to the nearest cent. 0 for a price with no interval. |
 | `recurringCents(subscription, at?)` | `monthlyCents` of the subscription's price and quantity when `isPaying(status)` is true and `endedAt` is null or after `at`. Otherwise 0, and 0 when `amountCents` is null. A row of `listSubscriptions()` is a valid argument. So is a row of `listSubscriptionChanges()`, for the recurring revenue of the subscription from that row until its next row. |
 
-## The `index.ts` edits
-
-The `configure` call goes in the app's `setup/packages.ts`, which every process runs: the web server, the job
-worker and tests. The routes go in `index.ts`, one for each page the app
-shows. "Pages" below has the two files of an app page.
-
-```ts
-import * as billing from "@elements/billing";
-
-billing.configure(config.billing, {
-  authorize: (action) => {
-    switch (action) {
-      case billing.BillingAction.Read:
-        requireFinance();
-        break;
-
-      case billing.BillingAction.Import:
-      case billing.BillingAction.ManageCatalog:
-        requireAdmin();
-        break;
-    }
-
-    // Billing allows the action only when the hook returns true.
-    return true;
-  },
-
-  onPaid: (payment) => {
-    ledger.post({
-      postedOn: payment.occurredAt.toISOString().slice(0, 10),
-      memo: payment.description ?? "",
-      source: payment.vendor,
-      sourceId: payment.vendorId,
-      lines: [
-        { code: "1200", debitCents: payment.netCents, creditCents: 0 },
-        { code: "6300", debitCents: payment.feeCents, creditCents: 0 },
-        { code: "4000", debitCents: 0, creditCents: payment.grossCents },
-      ],
-    });
-  },
-});
-
-```
-
-```ts index.ts
-import billingOverview from "#app/pages/billing/overview";
-import billingCustomers from "#app/pages/billing/customers";
-import billingCustomer from "#app/pages/billing/customer";
-
-app.route("/billing", billingOverview);
-app.route("/billing/customers", billingCustomers);
-app.route("/billing/customers/:id", billingCustomer);
-```
-
-```jsoc config.jsoc
-billing: {
-  path: "/billing",
-  currency: "USD",
-},
-```
-
 ## configure
+
+"Add to an App" above has the call as an app writes it, the routes and the
+config keys. The types of the call are below.
 
 ```ts
 function configure(opts?: BillingOptions, hooks?: BillingHooks): void;
@@ -334,17 +622,9 @@ buttons.
 | `dollarsToCents(amount)` | An amount typed in dollars as an integer of cents. `"$1,200.00"` is 120000. Text that is not dollars and cents throws a `ValidationError`. |
 
 A payment vendor package writes each saved row to the vendor through four
-hooks. With `@elements/billing-stripe`:
-
-```ts setup/packages.ts
-billing.configure(config.billing, {
-  authorize,
-  onProductSaved: billingStripe.pushProduct,
-  onPriceSaved: billingStripe.pushPrice,
-  productUrl: billingStripe.productUrl,
-  priceUrl: billingStripe.priceUrl,
-});
-```
+hooks: `onProductSaved`, `onPriceSaved`, `productUrl` and `priceUrl`. The
+`configure` call in "Add to an App" passes the four functions of
+`@elements/billing-stripe`.
 
 `saveProduct` then creates the product in Stripe, or updates the Stripe
 product, inside the `db.tx()` that writes the billing row. `addPrice` creates
@@ -479,38 +759,8 @@ customer began, their subscriptions (plan, quantity, status, started, trial
 end, ended), every payment and refund the newest first with gross, fee and
 net, and three totals: paid, refunded, and paid less refunded.
 
-The two files of an app page:
-
-```ts app/pages/billing/customers/index.ts
-import { Request, Response } from "@elements/app";
-import load from "@elements/billing/pages/customers";
-import html from "./template";
-
-export default function route(req: Request, res: Response) {
-  return new html({
-    data: load(req, res),
-  });
-}
-```
-
-```ehtml app/pages/billing/customers/template.ehtml
-import type { CustomersData } from "@elements/billing/pages/customers";
-import { Customers } from "@elements/billing/pages/customers/template";
-import { SiteLayout } from "#app/shared/templates/site-layout";
-
-<html lang="en" (
-  data: CustomersData,
-)>
-  <head>
-    <title>{data.title}</title>
-  </head>
-  <body>
-    <SiteLayout>
-      <Customers {data} />
-    </SiteLayout>
-  </body>
-</html>
-```
+"Routes and Menu Entries" in "Add to an App" has the two files of an app
+page.
 
 The page templates are built from smaller templates, each exported as
 `@elements/billing/templates/<name>`:
