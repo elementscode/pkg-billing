@@ -427,6 +427,31 @@ test("billing", () => {
     equal(two.includes("Trial ends Dec 14, 2026"), true);
   });
 
+  test("monthlyRecurringRevenue adds only subscriptions priced in the currency option", async () => {
+    configure({ currency: "USD" });
+
+    const product = upsertProduct({ name: "Team" });
+    const dollars = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
+    const euros = upsertPrice({ productId: product.id, amountCents: 4000, currency: "EUR", interval: PriceInterval.Month });
+    const ada = upsertCustomer({ email: "ada@example.com" });
+
+    await upsertSubscription({ customerId: ada.id, priceId: dollars.id, status: SubscriptionStatus.Active });
+    await upsertSubscription({ customerId: ada.id, priceId: euros.id, status: SubscriptionStatus.Active });
+    await upsertSubscription({ customerId: ada.id, priceId: euros.id, status: SubscriptionStatus.Trialing });
+
+    const revenue = monthlyRecurringRevenue();
+
+    equal(revenue.currency, "USD");
+    equal(revenue.monthlyCents, 5000);
+    equal(revenue.subscriptions, 1);
+    equal(revenue.trials, 0);
+
+    configure({ currency: "EUR" });
+
+    equal(monthlyRecurringRevenue().monthlyCents, 4000);
+    equal(monthlyRecurringRevenue().trials, 1);
+  });
+
   test("paymentsByMonth counts a payment in its UTC month when the database session has another time zone", async () => {
     configure();
 

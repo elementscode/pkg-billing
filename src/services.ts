@@ -127,6 +127,9 @@ const REFUNDED: Sql = sql`
   ) r on true
 `;
 
+/* The statuses of a running subscription, for a status in (...) test. */
+const RUNNING: Sql = sql`${SubscriptionStatus.Trialing}, ${SubscriptionStatus.Active}, ${SubscriptionStatus.PastDue}`;
+
 /* The state of the payment read as p and joined with REFUNDED as r. */
 const PAYMENT_STATE: Sql = sql`
   case
@@ -607,11 +610,7 @@ export function listCustomerActivity(customerId: string): CustomerActivity[] {
         p.id,
         p.occurredAt,
         p.description,
-        case
-          when r.cents = 0 then ${PaymentState.Succeeded}::text
-          when r.cents >= p.grossCents then ${PaymentState.Refunded}::text
-          else ${PaymentState.PartiallyRefunded}::text
-        end as state,
+        ${PAYMENT_STATE} as state,
         p.grossCents,
         p.feeCents,
         p.netCents,
@@ -909,7 +908,7 @@ export function subscriptionOf(userId: string): Subscription | undefined {
     join billing.customers c on c.id = s.customerId
     where c.userId = ${userId}
     order by
-      (s.status in (${SubscriptionStatus.Active}, ${SubscriptionStatus.Trialing}, ${SubscriptionStatus.PastDue})) desc,
+      (s.status in (${RUNNING})) desc,
       s.id desc
     limit 1
   `.first();
@@ -945,7 +944,7 @@ function planOf(userId: string): Plan | null {
     join billing.prices p on p.id = s.priceId
     join billing.products pr on pr.id = p.productId
     where c.userId = ${userId}
-      and s.status in (${SubscriptionStatus.Trialing}, ${SubscriptionStatus.Active}, ${SubscriptionStatus.PastDue})
+      and s.status in (${RUNNING})
       and (s.endedAt is null or s.endedAt > now())
     order by s.startedAt desc, s.id desc
     limit 1
@@ -1661,11 +1660,14 @@ export async function startCheckout(priceId: string, buyer: Buyer, urls?: Checko
  * its status is active or pastDue and it has not ended. One that is
  * trialing pays nothing yet, so it adds nothing to the revenue and is
  * counted in `trials` instead. A subscription whose endedAt has passed
- * counts in neither.
+ * counts in neither. Only subscriptions priced in the `currency` option
+ * are counted, so the sum is an amount of one currency.
  *
  * @server
  */
 export function monthlyRecurringRevenue(): RecurringRevenue {
+  const currency = billingOptions().currency;
+
   const rows = db.query<RecurringTerms>`
     select
       s.status,
@@ -1675,9 +1677,10 @@ export function monthlyRecurringRevenue(): RecurringRevenue {
       s.endedAt
     from billing.subscriptions s
     join billing.prices p on p.id = s.priceId
-    where s.status in (${SubscriptionStatus.Active}, ${SubscriptionStatus.Trialing}, ${SubscriptionStatus.PastDue})
+    where s.status in (${RUNNING})
       and (s.endedAt is null or s.endedAt > now())
       and p.interval is not null
+      and p.currency = ${currency}
   `.all();
 
   let monthlyCents = 0;
@@ -1694,7 +1697,7 @@ export function monthlyRecurringRevenue(): RecurringRevenue {
     }
   }
 
-  return { monthlyCents, subscriptions, trials, currency: billingOptions().currency };
+  return { monthlyCents, subscriptions, trials, currency };
 }
 
 /**
