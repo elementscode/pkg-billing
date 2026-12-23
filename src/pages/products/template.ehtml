@@ -168,7 +168,7 @@ function save(products: CatalogProduct[], form: ProductForm): void {
           </Label>
         </div>
 
-        <p e:if={form.error !== ""} class="billing-products-error" role="alert">{form.error}</p>
+        <p class="billing-products-error" role="alert">{form.error}</p>
 
         <DialogFooter>
           <DialogClose><Button variant="outline">Cancel</Button></DialogClose>

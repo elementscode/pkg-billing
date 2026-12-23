@@ -18,7 +18,11 @@
     gap: var(--space-2);
   }
 
+  /* The line that says why a save was refused. It is always there and
+     keeps its height when it is empty, so a refusal does not grow the
+     dialog or move its buttons. */
   .billing-products-error {
+    min-height: calc(var(--leading-body) * 1em);
     margin: 0;
     color: var(--danger-ink);
   }
