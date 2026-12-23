@@ -7,18 +7,99 @@ export enum BillingAction {
   Import,
 }
 
-export type ProductKind = "one_time" | "recurring";
+/**
+ * Whether a product is bought once or is a subscription. It is not stored:
+ * a product is recurring when one of its prices has an interval.
+ */
+export enum ProductKind {
+  OneTime = "oneTime",
+  Recurring = "recurring",
+}
 
-export type PriceInterval = "month" | "year";
+/** How often a price is charged. The Postgres type is billing.priceInterval. */
+export enum PriceInterval {
+  Month = "month",
+  Year = "year",
+}
 
-/** Something the business sells. */
+/**
+ * The states of a subscription, in billing's own words. A vendor package
+ * maps its vendor's word to one of these. The Postgres type is
+ * billing.subscriptionStatus.
+ */
+export enum SubscriptionStatus {
+  /** It was started and its first payment has not gone through. */
+  Incomplete = "incomplete",
+
+  /** It is in its trial and pays nothing yet. */
+  Trialing = "trialing",
+
+  /** It is paid. */
+  Active = "active",
+
+  /** Its latest payment failed and the vendor is trying again. */
+  PastDue = "pastDue",
+
+  /** The vendor stopped trying, and it is still open. */
+  Unpaid = "unpaid",
+
+  /** It is on hold and nothing is charged. */
+  Paused = "paused",
+
+  /** It is over. */
+  Canceled = "canceled",
+}
+
+/**
+ * What became of a payment. It is not stored: it is told from the sum of
+ * the payment's refunds each time a payment is read.
+ */
+export enum PaymentState {
+  /** Nothing was refunded. */
+  Succeeded = "succeeded",
+
+  /** Less than the gross amount was refunded. */
+  PartiallyRefunded = "partiallyRefunded",
+
+  /** The gross amount or more was refunded. */
+  Refunded = "refunded",
+}
+
+/** The states of a payout to the bank. The Postgres type is billing.payoutStatus. */
+export enum PayoutStatus {
+  /** The vendor has made it and has not sent it. */
+  Pending = "pending",
+
+  /** It was sent and has not arrived. */
+  InTransit = "inTransit",
+
+  /** It arrived. */
+  Paid = "paid",
+
+  /** It was called off before it was sent. */
+  Canceled = "canceled",
+
+  /** The bank refused it. */
+  Failed = "failed",
+}
+
+/** Whether a row of a customer's activity is a payment or a refund. */
+export enum ActivityKind {
+  Payment = "payment",
+  Refund = "refund",
+}
+
+/**
+ * Something the business sells. kind is told from the product's prices.
+ * vendor and vendorId are null for a row the app made itself.
+ */
 export interface Product {
   id: string;
   name: string;
   kind: ProductKind;
   active: boolean;
-  vendor: string;
-  vendorId: string;
+  vendor: string | null;
+  vendorId: string | null;
 }
 
 /** What a product costs. interval is null for a price paid once. */
@@ -29,8 +110,8 @@ export interface Price {
   currency: string;
   interval: PriceInterval | null;
   active: boolean;
-  vendor: string;
-  vendorId: string;
+  vendor: string | null;
+  vendorId: string | null;
 }
 
 /** A price with the name of its product, for a list. */
@@ -39,16 +120,17 @@ export interface PriceWithProduct extends Price {
 }
 
 /**
- * Who pays. userId is the app's own id for the person, filled by the app.
- * It is null for a customer the app has not matched to a user.
+ * Who pays. email and name are null when no one gave one. userId is the id
+ * of the app's user, a uuid the app fills. It is null for a customer the
+ * app has not matched to a user, and no two customers have the same one.
  */
 export interface Customer {
   id: string;
-  email: string;
-  name: string;
+  email: string | null;
+  name: string | null;
   userId: string | null;
-  vendor: string;
-  vendorId: string;
+  vendor: string | null;
+  vendorId: string | null;
 }
 
 /** A customer with what they have paid, for a list. */
@@ -60,14 +142,14 @@ export interface CustomerWithTotals extends Customer {
 /**
  * One payment or refund of a customer. A refund's amounts are negative.
  * description is the payment's, and for a refund it is that of the payment
- * refunded. status is the payment's status and "" for a refund.
+ * refunded. state is the payment's state and null for a refund.
  */
 export interface CustomerActivity {
-  kind: "payment" | "refund";
+  kind: ActivityKind;
   id: string;
   occurredAt: Date;
   description: string;
-  status: string;
+  state: PaymentState | null;
   grossCents: number;
   feeCents: number;
   netCents: number;
@@ -88,26 +170,26 @@ export interface CustomerLifetime {
 
 /**
  * A customer paying for a price again and again. startedAt is when it began,
- * which is the start of the trial when it has one. trialEnd is when its
- * trial ends or ended, and null with no trial. quantity is how many of the
- * price it is for: two licenses is 2. canceledAt is when the cancellation
- * was requested and endedAt is when it stopped being a subscription, so a
- * subscription canceled at the end of its period has canceledAt set and
- * endedAt later. startedAt is null for a row no one gave a start.
+ * which is the start of the trial when it has one. trialEndsAt is when its
+ * trial ends or ended, and null with no trial. currentPeriodEndsAt is when
+ * the period that is paid for ends. quantity is how many of the price it is
+ * for: two licenses is 2. canceledAt is when the cancellation was requested
+ * and endedAt is when it stopped being a subscription, so a subscription
+ * canceled at the end of its period has canceledAt set and endedAt later.
  */
 export interface Subscription {
   id: string;
   customerId: string;
   priceId: string | null;
-  status: string;
-  currentPeriodEnd: Date | null;
+  status: SubscriptionStatus;
+  startedAt: Date;
+  trialEndsAt: Date | null;
+  currentPeriodEndsAt: Date | null;
   canceledAt: Date | null;
-  startedAt: Date | null;
-  trialEnd: Date | null;
-  quantity: number;
   endedAt: Date | null;
-  vendor: string;
-  vendorId: string;
+  quantity: number;
+  vendor: string | null;
+  vendorId: string | null;
 }
 
 /** A subscription with its customer, product and price, for a list. */
@@ -123,8 +205,8 @@ export interface SubscriptionWithDetails extends Subscription {
 /**
  * Money received. grossCents is what the buyer paid, tax included. feeCents
  * is what the vendor kept. netCents is gross less fee, the amount that
- * reaches the bank. status is "succeeded", then "partially_refunded" or
- * "refunded" once refunds are recorded.
+ * reaches the bank, and the database works it out. refundedCents is the sum
+ * of the payment's refunds, and state is told from it.
  */
 export interface Payment {
   id: string;
@@ -139,7 +221,8 @@ export interface Payment {
   description: string;
   vendor: string;
   vendorId: string;
-  status: string;
+  refundedCents: number;
+  state: PaymentState;
 }
 
 /** A payment with its customer, for a list. */
@@ -168,9 +251,9 @@ export interface Payout {
   arrivalOn: string | null;
   amountCents: number;
   currency: string;
+  status: PayoutStatus;
   vendor: string;
   vendorId: string;
-  status: string;
 }
 
 /**
@@ -181,7 +264,6 @@ export interface Payout {
 export interface ProductInput {
   id?: string;
   name: string;
-  kind?: ProductKind;
   active?: boolean;
   vendor?: string;
   vendorId?: string;
@@ -208,8 +290,8 @@ export interface PriceInput {
  */
 export interface CustomerInput {
   id?: string;
-  email?: string;
-  name?: string;
+  email?: string | null;
+  name?: string | null;
   userId?: string | null;
   vendor?: string;
   vendorId?: string;
@@ -218,19 +300,19 @@ export interface CustomerInput {
 /**
  * A subscription to add or change, found by id or by vendor and vendorId.
  * An optional field that is left out keeps the value the row has. On a new
- * row it is null, and quantity is 1.
+ * row it is null, startedAt is now, and quantity is 1.
  */
 export interface SubscriptionInput {
   id?: string;
   customerId: string;
   priceId?: string | null;
-  status: string;
-  currentPeriodEnd?: Date | null;
+  status: SubscriptionStatus;
+  startedAt?: Date;
+  trialEndsAt?: Date | null;
+  currentPeriodEndsAt?: Date | null;
   canceledAt?: Date | null;
-  startedAt?: Date | null;
-  trialEnd?: Date | null;
-  quantity?: number;
   endedAt?: Date | null;
+  quantity?: number;
   vendor?: string;
   vendorId?: string;
 }
@@ -238,7 +320,9 @@ export interface SubscriptionInput {
 /**
  * A payment that was paid, to record once. feeCents is what the vendor
  * kept and must be known when the payment is recorded, because onPaid is
- * called with it. netCents is gross less fee when left out.
+ * called with it. The net amount is not given: it is gross less fee. With a
+ * subscriptionId and no customerId, the payment takes the subscription's
+ * customer.
  */
 export interface PaymentInput {
   vendor: string;
@@ -249,7 +333,6 @@ export interface PaymentInput {
   grossCents: number;
   feeCents?: number;
   taxCents?: number;
-  netCents?: number;
   currency?: string;
   description?: string;
 }
@@ -272,7 +355,7 @@ export interface PayoutInput {
   arrivalOn?: string | null;
   amountCents: number;
   currency?: string;
-  status?: string;
+  status?: PayoutStatus;
 }
 
 /**
@@ -316,7 +399,7 @@ export interface CheckoutUrls {
 /**
  * Recurring revenue per month from the subscriptions that are paying: each
  * one's price times its quantity. A subscription is paying when its status
- * is active or past_due and it has not ended. subscriptions is how many are
+ * is active or pastDue and it has not ended. subscriptions is how many are
  * paying. trials is how many are trialing and have not ended: they pay
  * nothing yet, so they are in neither monthlyCents nor subscriptions.
  */
@@ -346,9 +429,63 @@ export function toDollars(cents: number): number {
 }
 
 /**
- * A subscription in one of these states is paying. One that is trialing
- * pays nothing yet, so it is not.
+ * A subscription in one of these states is charged for its price. One that
+ * is trialing pays nothing yet, so it is not.
  */
-export function isPaying(status: string): boolean {
-  return status === "active" || status === "past_due";
+export function isPaying(status: SubscriptionStatus): boolean {
+  return status === SubscriptionStatus.Active || status === SubscriptionStatus.PastDue;
+}
+
+/**
+ * A subscription in one of these states is running: it is paying or in its
+ * trial. In any other state it is not yet a subscription or it stopped.
+ */
+export function isRunning(status: SubscriptionStatus): boolean {
+  return isPaying(status) || status === SubscriptionStatus.Trialing;
+}
+
+/**
+ * What a price comes to per month for a quantity: the price times the
+ * quantity, and a twelfth of that, rounded to a whole cent, for a yearly
+ * price. A price paid once has no interval and comes to nothing.
+ */
+export function monthlyCents(amountCents: number, interval: PriceInterval | null, quantity: number = 1): number {
+  switch (interval) {
+    case PriceInterval.Month:
+      return amountCents * quantity;
+
+    case PriceInterval.Year:
+      return Math.round(amountCents * quantity / 12);
+
+    default:
+      return 0;
+  }
+}
+
+/** The fields of a subscription and its price that recurring revenue is told from. */
+export interface RecurringTerms {
+  status: SubscriptionStatus;
+  amountCents: number;
+  interval: PriceInterval | null;
+  quantity: number;
+  endedAt?: Date | null;
+}
+
+/**
+ * What a subscription adds to recurring revenue per month at a time: its
+ * price per month for its quantity when it is paying and has not ended, and
+ * nothing otherwise. This is the one definition of recurring revenue.
+ * Billing's overview and @elements/saas-metrics both call it. A row of
+ * listSubscriptions() fits.
+ */
+export function recurringCents(subscription: RecurringTerms, at: Date = new Date()): number {
+  if (!isPaying(subscription.status)) {
+    return 0;
+  }
+
+  if (subscription.endedAt && subscription.endedAt.getTime() <= at.getTime()) {
+    return 0;
+  }
+
+  return monthlyCents(subscription.amountCents, subscription.interval, subscription.quantity);
 }

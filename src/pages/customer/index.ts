@@ -1,6 +1,7 @@
 import { NotFoundError, Request, Response } from "@elements/app";
 import { authorize, billingOptions } from "../../configure";
 import {
+  ActivityKind,
   BillingAction,
   Customer,
   CustomerActivity,
@@ -37,7 +38,7 @@ export function lifetimeOf(activity: CustomerActivity[]): CustomerLifetime {
   let refundedCents = 0;
 
   for (const each of activity) {
-    if (each.kind === "payment") {
+    if (each.kind === ActivityKind.Payment) {
       paidCents += each.grossCents;
     } else {
       refundedCents -= each.grossCents;

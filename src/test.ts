@@ -1,12 +1,32 @@
-import { NotFoundError, Request, Response, test, equal } from "@elements/app";
+import { NotFoundError, Request, Response, db, test, equal } from "@elements/app";
 import { authorize, configure } from "./configure";
-import { BillingAction, Payment, Refund, Subscription } from "./models";
+import {
+  ActivityKind,
+  BillingAction,
+  Payment,
+  PaymentState,
+  PayoutStatus,
+  PriceInterval,
+  ProductKind,
+  Refund,
+  Subscription,
+  SubscriptionStatus,
+  isPaying,
+  isRunning,
+  monthlyCents,
+  recurringCents,
+} from "./models";
 import {
   findCustomer,
+  findCustomerByUserId,
+  findPayment,
+  findPrice,
+  findProduct,
   findSubscription,
   findSubscriptionByVendorId,
   listPayments,
   listPayouts,
+  listProducts,
   listRefunds,
   listSubscriptions,
   monthlyRecurringRevenue,
@@ -66,6 +86,22 @@ async function refused(call: () => unknown): Promise<boolean> {
   return false;
 }
 
+/** The message of what the call throws, or "" when it throws nothing. */
+async function thrown(call: () => unknown): Promise<string> {
+  try {
+    await call();
+  } catch (error) {
+    return (error as Error).message;
+  }
+
+  return "";
+}
+
+/* The ids of three of the app's users. A customer's userId is a uuid. */
+const U1 = "019b0000-0000-7000-8000-000000000001";
+const U2 = "019b0000-0000-7000-8000-000000000002";
+const NOBODY = "019b0000-0000-7000-8000-00000000000f";
+
 const PAID = {
   vendor: "testpay",
   vendorId: "pay_1",
@@ -109,12 +145,16 @@ test("billing", () => {
     await recordRefund(part);
 
     equal(seen.length, 1);
-    equal(seen[0].payment.status, "partially_refunded");
+    equal(seen[0].payment.state, PaymentState.PartiallyRefunded);
+    equal(seen[0].payment.refundedCents, 2000);
     equal(listRefunds(payment.id).length, 1);
 
     await recordRefund({ vendor: "testpay", vendorId: "re_2", paymentId: payment.id, amountCents: 3000 });
 
-    equal(seen[1].payment.status, "refunded");
+    equal(seen[1].payment.state, PaymentState.Refunded);
+    equal(seen[1].payment.refundedCents, 5000);
+    equal(findPayment(payment.id).state, PaymentState.Refunded);
+    equal(listPayments().find((each) => each.id === payment.id)?.state, PaymentState.Refunded);
   });
 
   test("recordPayout is recorded once and keeps its arrival day", async () => {
@@ -130,19 +170,21 @@ test("billing", () => {
     equal(calls, 1);
     equal(listPayouts().length, 1);
     equal(listPayouts()[0].arrivalOn, "2026-11-05");
+    equal(listPayouts()[0].status, PayoutStatus.Paid);
+    equal(listPayouts()[0].currency, "USD");
   });
 
   test("upsertCustomer keeps one row per vendor id and keeps the userId", () => {
-    const first = upsertCustomer({ vendor: "testpay", vendorId: "cus_1", email: "ada@example.com", userId: "u1" });
+    const first = upsertCustomer({ vendor: "testpay", vendorId: "cus_1", email: "ada@example.com", userId: U1 });
     const second = upsertCustomer({ vendor: "testpay", vendorId: "cus_1", email: "ada@example.org" });
 
     equal(second.id, first.id);
     equal(second.email, "ada@example.org");
-    equal(second.userId, "u1");
+    equal(second.userId, U1);
   });
 
   test("upsertCustomer with an id puts a vendor id on a customer the app made", () => {
-    const made = upsertCustomer({ email: "ada@example.com", userId: "u1" });
+    const made = upsertCustomer({ email: "ada@example.com", userId: U1 });
 
     upsertCustomer({ id: made.id, vendor: "testpay", vendorId: "cus_9" });
 
@@ -155,47 +197,47 @@ test("billing", () => {
 
     configure({}, { onSubscriptionChanged: (subscription) => { changes.push(subscription); } });
 
-    const product = upsertProduct({ name: "Team", kind: "recurring" });
-    const monthly = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
-    const yearly = upsertPrice({ productId: product.id, amountCents: 48000, interval: "year" });
-    const ada = upsertCustomer({ email: "ada@example.com", userId: "u1" });
-    const bob = upsertCustomer({ email: "bob@example.com", userId: "u2" });
+    const product = upsertProduct({ name: "Team" });
+    const monthly = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
+    const yearly = upsertPrice({ productId: product.id, amountCents: 48000, interval: PriceInterval.Year });
+    const ada = upsertCustomer({ email: "ada@example.com", userId: U1 });
+    const bob = upsertCustomer({ email: "bob@example.com", userId: U2 });
 
-    const sub = { customerId: ada.id, priceId: monthly.id, status: "active", vendor: "testpay", vendorId: "sub_1" };
+    const sub = { customerId: ada.id, priceId: monthly.id, status: SubscriptionStatus.Active, vendor: "testpay", vendorId: "sub_1" };
 
     await upsertSubscription(sub);
     await upsertSubscription(sub);
-    await upsertSubscription({ customerId: bob.id, priceId: yearly.id, status: "active", vendor: "testpay", vendorId: "sub_2" });
+    await upsertSubscription({ customerId: bob.id, priceId: yearly.id, status: SubscriptionStatus.Active, vendor: "testpay", vendorId: "sub_2" });
 
     equal(changes.length, 2);
     equal(monthlyRecurringRevenue().monthlyCents, 9000);
     equal(monthlyRecurringRevenue().subscriptions, 2);
-    equal(subscriptionOf("u1")?.status, "active");
-    equal(subscriptionOf("nobody"), undefined);
+    equal(subscriptionOf(U1)?.status, SubscriptionStatus.Active);
+    equal(subscriptionOf(NOBODY), undefined);
 
-    await upsertSubscription({ ...sub, status: "canceled", canceledAt: new Date("2026-12-01T00:00:00Z") });
+    await upsertSubscription({ ...sub, status: SubscriptionStatus.Canceled, canceledAt: new Date("2026-12-01T00:00:00Z") });
 
     equal(changes.length, 3);
-    equal(changes[2].status, "canceled");
+    equal(changes[2].status, SubscriptionStatus.Canceled);
     equal(monthlyRecurringRevenue().monthlyCents, 4000);
   });
 
   test("a subscription stores its start, trial end, quantity and end, and every select returns them", async () => {
     configure();
 
-    const product = upsertProduct({ name: "Team", kind: "recurring" });
-    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
-    const ada = upsertCustomer({ email: "ada@example.com", userId: "u1" });
+    const product = upsertProduct({ name: "Team" });
+    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
+    const ada = upsertCustomer({ email: "ada@example.com", userId: U1 });
     const startedAt = new Date("2026-10-01T00:00:00Z");
-    const trialEnd = new Date("2026-10-15T00:00:00Z");
+    const trialEndsAt = new Date("2026-10-15T00:00:00Z");
     const endedAt = new Date("2026-12-15T00:00:00Z");
 
     const saved = await upsertSubscription({
       customerId: ada.id,
       priceId: price.id,
-      status: "canceled",
+      status: SubscriptionStatus.Canceled,
       startedAt,
-      trialEnd,
+      trialEndsAt,
       quantity: 2,
       canceledAt: new Date("2026-11-20T00:00:00Z"),
       endedAt,
@@ -207,28 +249,32 @@ test("billing", () => {
       saved,
       findSubscription(saved.id),
       findSubscriptionByVendorId("testpay", "sub_1"),
-      subscriptionOf("u1"),
+      subscriptionOf(U1),
       listSubscriptions()[0],
     ];
 
     for (const row of rows) {
       equal(row?.startedAt, startedAt);
-      equal(row?.trialEnd, trialEnd);
+      equal(row?.trialEndsAt, trialEndsAt);
       equal(row?.quantity, 2);
       equal(row?.endedAt, endedAt);
     }
   });
 
-  test("a new subscription with none of the four fields has quantity 1 and no dates", async () => {
+  test("a new subscription given only a status started now, has quantity 1 and no other dates", async () => {
     configure();
 
+    const before = Date.now();
     const ada = upsertCustomer({ email: "ada@example.com" });
-    const saved = await upsertSubscription({ customerId: ada.id, status: "active" });
+    const saved = await upsertSubscription({ customerId: ada.id, status: SubscriptionStatus.Active });
 
     equal(saved.quantity, 1);
-    equal(saved.startedAt, null);
-    equal(saved.trialEnd, null);
+    equal(saved.startedAt.getTime() >= before - 1000, true);
+    equal(saved.trialEndsAt, null);
+    equal(saved.currentPeriodEndsAt, null);
     equal(saved.endedAt, null);
+    equal(saved.vendor, null);
+    equal(saved.vendorId, null);
   });
 
   test("upsertSubscription keeps the stored value of a field that is left out, and null clears a date", async () => {
@@ -238,16 +284,16 @@ test("billing", () => {
 
     const ada = upsertCustomer({ email: "ada@example.com" });
     const startedAt = new Date("2026-10-01T00:00:00Z");
-    const trialEnd = new Date("2026-10-15T00:00:00Z");
+    const trialEndsAt = new Date("2026-10-15T00:00:00Z");
     const endedAt = new Date("2026-12-15T00:00:00Z");
-    const named = { customerId: ada.id, status: "active", vendor: "testpay", vendorId: "sub_1" };
+    const named = { customerId: ada.id, status: SubscriptionStatus.Active, vendor: "testpay", vendorId: "sub_1" };
 
-    await upsertSubscription({ ...named, startedAt, trialEnd, quantity: 3, endedAt });
+    await upsertSubscription({ ...named, startedAt, trialEndsAt, quantity: 3, endedAt });
 
     const kept = await upsertSubscription(named);
 
     equal(kept.startedAt, startedAt);
-    equal(kept.trialEnd, trialEnd);
+    equal(kept.trialEndsAt, trialEndsAt);
     equal(kept.quantity, 3);
     equal(kept.endedAt, endedAt);
     equal(changes.length, 1);
@@ -263,19 +309,19 @@ test("billing", () => {
   test("recurring revenue multiplies a price by the subscription's quantity", async () => {
     configure({}, { authorize: () => {} });
 
-    const product = upsertProduct({ name: "Team", kind: "recurring" });
-    const monthly = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
-    const yearly = upsertPrice({ productId: product.id, amountCents: 48000, interval: "year" });
+    const product = upsertProduct({ name: "Team" });
+    const monthly = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
+    const yearly = upsertPrice({ productId: product.id, amountCents: 48000, interval: PriceInterval.Year });
     const ada = upsertCustomer({ email: "ada@example.com" });
     const bob = upsertCustomer({ email: "bob@example.com" });
 
-    await upsertSubscription({ customerId: ada.id, priceId: monthly.id, status: "active", quantity: 2 });
+    await upsertSubscription({ customerId: ada.id, priceId: monthly.id, status: SubscriptionStatus.Active, quantity: 2 });
 
     equal(monthlyRecurringRevenue().monthlyCents, 10000);
     equal(monthlyRecurringRevenue().subscriptions, 1);
     equal(loadOverview(REQ, RES).revenue.monthlyCents, 10000);
 
-    await upsertSubscription({ customerId: bob.id, priceId: yearly.id, status: "active", quantity: 2 });
+    await upsertSubscription({ customerId: bob.id, priceId: yearly.id, status: SubscriptionStatus.Active, quantity: 2 });
 
     equal(monthlyRecurringRevenue().monthlyCents, 18000);
   });
@@ -283,8 +329,8 @@ test("billing", () => {
   test("recurring revenue leaves out a trialing, a canceled and an ended subscription, and counts the trial on its own", async () => {
     configure({ path: "/money" }, { authorize: () => {} });
 
-    const product = upsertProduct({ name: "Team", kind: "recurring" });
-    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+    const product = upsertProduct({ name: "Team" });
+    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
     const ada = upsertCustomer({ email: "ada@example.com" });
     const bob = upsertCustomer({ email: "bob@example.com" });
     const cy = upsertCustomer({ email: "cy@example.com" });
@@ -292,8 +338,8 @@ test("billing", () => {
     const eve = upsertCustomer({ email: "eve@example.com" });
     const fay = upsertCustomer({ email: "fay@example.com" });
 
-    await upsertSubscription({ customerId: ada.id, priceId: price.id, status: "active" });
-    await upsertSubscription({ customerId: bob.id, priceId: price.id, status: "past_due", quantity: 2 });
+    await upsertSubscription({ customerId: ada.id, priceId: price.id, status: SubscriptionStatus.Active });
+    await upsertSubscription({ customerId: bob.id, priceId: price.id, status: SubscriptionStatus.PastDue, quantity: 2 });
 
     equal(monthlyRecurringRevenue().monthlyCents, 15000);
     equal(monthlyRecurringRevenue().subscriptions, 2);
@@ -308,9 +354,9 @@ test("billing", () => {
     await upsertSubscription({
       customerId: cy.id,
       priceId: price.id,
-      status: "trialing",
+      status: SubscriptionStatus.Trialing,
       quantity: 3,
-      trialEnd: new Date("2099-01-01T00:00:00Z"),
+      trialEndsAt: new Date("2099-01-01T00:00:00Z"),
     });
 
     equal(monthlyRecurringRevenue().monthlyCents, 15000);
@@ -318,11 +364,12 @@ test("billing", () => {
     equal(monthlyRecurringRevenue().trials, 1);
 
     /* Neither does a canceled one, or an active one whose end has passed. */
-    await upsertSubscription({ customerId: dee.id, priceId: price.id, status: "canceled" });
+    await upsertSubscription({ customerId: dee.id, priceId: price.id, status: SubscriptionStatus.Canceled });
     await upsertSubscription({
       customerId: eve.id,
       priceId: price.id,
-      status: "active",
+      status: SubscriptionStatus.Active,
+      startedAt: new Date("2019-01-01T00:00:00Z"),
       endedAt: new Date("2020-01-01T00:00:00Z"),
     });
 
@@ -334,7 +381,7 @@ test("billing", () => {
     await upsertSubscription({
       customerId: fay.id,
       priceId: price.id,
-      status: "active",
+      status: SubscriptionStatus.Active,
       endedAt: new Date("2099-01-01T00:00:00Z"),
     });
 
@@ -351,12 +398,12 @@ test("billing", () => {
   test("the subscriptions page shows a quantity that is not 1 and the trial end of a trial", async () => {
     configure({}, { authorize: () => {} });
 
-    const product = upsertProduct({ name: "Team", kind: "recurring" });
-    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+    const product = upsertProduct({ name: "Team" });
+    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
     const ada = upsertCustomer({ email: "ada@example.com" });
     const bob = upsertCustomer({ email: "bob@example.com" });
 
-    await upsertSubscription({ customerId: ada.id, priceId: price.id, status: "active" });
+    await upsertSubscription({ customerId: ada.id, priceId: price.id, status: SubscriptionStatus.Active });
 
     const one = new SubscriptionsPage({ data: loadSubscriptions(REQ, RES) }).toHtml();
 
@@ -367,9 +414,9 @@ test("billing", () => {
     await upsertSubscription({
       customerId: bob.id,
       priceId: price.id,
-      status: "trialing",
+      status: SubscriptionStatus.Trialing,
       quantity: 2,
-      trialEnd: new Date("2026-12-14T00:00:00Z"),
+      trialEndsAt: new Date("2026-12-14T00:00:00Z"),
     });
 
     const two = new SubscriptionsPage({ data: loadSubscriptions(REQ, RES) }).toHtml();
@@ -402,6 +449,319 @@ test("billing", () => {
     equal(months[2].refundedCents, 1000);
   });
 
+  /* Enumerations: every member is written and read back. */
+
+  test("every subscription status is stored and read back", async () => {
+    configure();
+
+    const ada = upsertCustomer({ email: "ada@example.com" });
+
+    for (const status of Object.values(SubscriptionStatus)) {
+      const saved = await upsertSubscription({ customerId: ada.id, status });
+
+      equal(saved.status, status);
+      equal(findSubscription(saved.id).status, status);
+    }
+
+    equal(listSubscriptions(ada.id).length, 7);
+  });
+
+  test("every payout status is stored and read back", async () => {
+    configure();
+
+    for (const status of Object.values(PayoutStatus)) {
+      const saved = (await recordPayout({ vendor: "testpay", vendorId: `po_${status}`, amountCents: 100, status })).record;
+
+      equal(saved.status, status);
+    }
+
+    equal(listPayouts().length, 5);
+  });
+
+  test("a price keeps its interval, and a product is recurring once one of its prices has one", () => {
+    configure();
+
+    const product = upsertProduct({ name: "Team" });
+
+    equal(product.kind, ProductKind.OneTime);
+    equal(product.vendor, null);
+    equal(product.vendorId, null);
+
+    const once = upsertPrice({ productId: product.id, amountCents: 900 });
+
+    equal(once.interval, null);
+    equal(once.currency, "USD");
+    equal(findProduct(product.id).kind, ProductKind.OneTime);
+
+    const monthly = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
+    const yearly = upsertPrice({ productId: product.id, amountCents: 48000, interval: PriceInterval.Year });
+
+    equal(findPrice(monthly.id).interval, PriceInterval.Month);
+    equal(findPrice(yearly.id).interval, PriceInterval.Year);
+    equal(findProduct(product.id).kind, ProductKind.Recurring);
+    equal(listProducts()[0].kind, ProductKind.Recurring);
+  });
+
+  test("a payment's state follows its refunds: succeeded, partiallyRefunded, refunded", async () => {
+    configure();
+
+    const payment = (await recordPayment(PAID)).record;
+
+    equal(payment.state, PaymentState.Succeeded);
+    equal(payment.refundedCents, 0);
+
+    await recordRefund({ vendor: "testpay", vendorId: "re_1", paymentId: payment.id, amountCents: 1 });
+
+    equal(findPayment(payment.id).state, PaymentState.PartiallyRefunded);
+
+    await recordRefund({ vendor: "testpay", vendorId: "re_2", paymentId: payment.id, amountCents: 4999 });
+
+    equal(findPayment(payment.id).state, PaymentState.Refunded);
+    equal(findPayment(payment.id).refundedCents, 5000);
+  });
+
+  /* The one definition of recurring revenue. */
+
+  test("monthlyCents is the price times the quantity, and a twelfth of that for a year", () => {
+    equal(monthlyCents(5000, PriceInterval.Month), 5000);
+    equal(monthlyCents(5000, PriceInterval.Month, 3), 15000);
+    equal(monthlyCents(48000, PriceInterval.Year), 4000);
+    equal(monthlyCents(10000, PriceInterval.Year, 2), 1667);
+    equal(monthlyCents(5000, null, 2), 0);
+  });
+
+  test("recurringCents counts only a subscription that is paying and has not ended", () => {
+    const at = new Date("2026-12-01T00:00:00Z");
+    const terms = { amountCents: 5000, interval: PriceInterval.Month, quantity: 2 };
+
+    equal(recurringCents({ ...terms, status: SubscriptionStatus.Active }, at), 10000);
+    equal(recurringCents({ ...terms, status: SubscriptionStatus.PastDue }, at), 10000);
+    equal(recurringCents({ ...terms, status: SubscriptionStatus.Trialing }, at), 0);
+    equal(recurringCents({ ...terms, status: SubscriptionStatus.Incomplete }, at), 0);
+    equal(recurringCents({ ...terms, status: SubscriptionStatus.Unpaid }, at), 0);
+    equal(recurringCents({ ...terms, status: SubscriptionStatus.Paused }, at), 0);
+    equal(recurringCents({ ...terms, status: SubscriptionStatus.Canceled }, at), 0);
+    equal(recurringCents({ ...terms, status: SubscriptionStatus.Active, endedAt: new Date("2026-11-30T00:00:00Z") }, at), 0);
+    equal(recurringCents({ ...terms, status: SubscriptionStatus.Active, endedAt: new Date("2026-12-02T00:00:00Z") }, at), 10000);
+    equal(Object.values(SubscriptionStatus).filter(isPaying), [SubscriptionStatus.Active, SubscriptionStatus.PastDue]);
+    equal(
+      Object.values(SubscriptionStatus).filter(isRunning),
+      [SubscriptionStatus.Trialing, SubscriptionStatus.Active, SubscriptionStatus.PastDue],
+    );
+  });
+
+  test("monthlyRecurringRevenue is the sum of recurringCents over the subscriptions", async () => {
+    configure();
+
+    const product = upsertProduct({ name: "Team" });
+    const yearly = upsertPrice({ productId: product.id, amountCents: 10000, interval: PriceInterval.Year });
+    const ada = upsertCustomer({ email: "ada@example.com" });
+
+    await upsertSubscription({ customerId: ada.id, priceId: yearly.id, status: SubscriptionStatus.Active, quantity: 2 });
+    await upsertSubscription({ customerId: ada.id, priceId: yearly.id, status: SubscriptionStatus.Active });
+
+    const each = listSubscriptions().map((subscription) => recurringCents(subscription));
+
+    equal(each.sort(), [1667, 833]);
+    equal(monthlyRecurringRevenue().monthlyCents, 2500);
+  });
+
+  /* References and derived values. */
+
+  test("a payment's net is gross less fee, and a payment of a subscription takes the subscription's customer", async () => {
+    configure();
+
+    const ada = upsertCustomer({ email: "ada@example.com" });
+    const sub = await upsertSubscription({ customerId: ada.id, status: SubscriptionStatus.Active });
+    const payment = (await recordPayment({ ...PAID, subscriptionId: sub.id })).record;
+
+    equal(payment.netCents, 4825);
+    equal(payment.customerId, ada.id);
+    equal(payment.subscriptionId, sub.id);
+  });
+
+  test("a customer with no email, name, user or vendor has null for each", () => {
+    const customer = upsertCustomer({});
+
+    equal(customer.email, null);
+    equal(customer.name, null);
+    equal(customer.userId, null);
+    equal(customer.vendor, null);
+    equal(customer.vendorId, null);
+    equal(upsertCustomer({ email: "", name: "" }).email, null);
+  });
+
+  test("findCustomerByUserId finds the one customer of a user", () => {
+    const ada = upsertCustomer({ email: "ada@example.com", userId: U1 });
+
+    equal(findCustomerByUserId(U1)?.id, ada.id);
+    equal(findCustomerByUserId(NOBODY), undefined);
+    equal(upsertCustomer({ userId: U1, name: "Ada" }).id, ada.id);
+  });
+
+  /* What the database refuses. Each test ends with the refused statement,
+     because a refused statement ends the test's transaction. */
+
+  test("a subscription status outside the enum is refused", async () => {
+    const ada = upsertCustomer({ email: "ada@example.com" });
+    const message = await thrown(() => upsertSubscription({ customerId: ada.id, status: "past_due" as SubscriptionStatus }));
+
+    equal(message.includes("enum"), true);
+  });
+
+  test("a payout status outside the enum is refused", async () => {
+    const message = await thrown(() => recordPayout({
+      vendor: "testpay",
+      vendorId: "po_1",
+      amountCents: 100,
+      status: "in_transit" as PayoutStatus,
+    }));
+
+    equal(message.includes("enum"), true);
+  });
+
+  test("a price interval outside the enum is refused", async () => {
+    const product = upsertProduct({ name: "Team" });
+    const message = await thrown(() => upsertPrice({ productId: product.id, amountCents: 100, interval: "week" as PriceInterval }));
+
+    equal(message.includes("enum"), true);
+  });
+
+  test("a currency that is not three capitals is refused", async () => {
+    const product = upsertProduct({ name: "Team" });
+    const message = await thrown(() => upsertPrice({ productId: product.id, amountCents: 100, currency: "usd" }));
+
+    equal(message.includes("check constraint"), true);
+  });
+
+  test("a vendor with no vendorId is refused", async () => {
+    const message = await thrown(() => upsertProduct({ name: "Team", vendor: "testpay" }));
+
+    equal(message.includes("check constraint"), true);
+  });
+
+  test("two rows with the same vendor and vendorId are refused, and rows with neither are not", async () => {
+    const first = upsertCustomer({ email: "ada@example.com" });
+    const second = upsertCustomer({ email: "bob@example.com" });
+
+    equal(first.id === second.id, false);
+
+    upsertCustomer({ id: first.id, vendor: "testpay", vendorId: "cus_1" });
+
+    const message = await thrown(() => upsertCustomer({ id: second.id, vendor: "testpay", vendorId: "cus_1" }));
+
+    equal(message.includes("unique"), true);
+  });
+
+  test("a second customer for the same user is refused", async () => {
+    const bob = upsertCustomer({ email: "bob@example.com" });
+
+    upsertCustomer({ email: "ada@example.com", userId: U1 });
+
+    const message = await thrown(() => upsertCustomer({ id: bob.id, userId: U1 }));
+
+    equal(message.includes("unique"), true);
+  });
+
+  test("a payment of a subscription that names another customer is refused", async () => {
+    configure();
+
+    const ada = upsertCustomer({ email: "ada@example.com" });
+    const bob = upsertCustomer({ email: "bob@example.com" });
+    const sub = await upsertSubscription({ customerId: ada.id, status: SubscriptionStatus.Active });
+    const message = await thrown(() => recordPayment({ ...PAID, subscriptionId: sub.id, customerId: bob.id }));
+
+    equal(message.includes("foreign key"), true);
+  });
+
+  test("a net amount cannot be written", async () => {
+    const message = await thrown(() => db.query`
+      insert into billing.payments (
+        grossCents,
+        feeCents,
+        netCents,
+        vendor,
+        vendorId
+      ) values (
+        5000,
+        175,
+        5000,
+        'testpay',
+        'pay_net'
+      )
+    `);
+
+    equal(message.includes("non-DEFAULT"), true);
+  });
+
+  test("a fee below zero is refused", async () => {
+    configure();
+
+    const message = await thrown(() => recordPayment({ ...PAID, feeCents: -1 }));
+
+    equal(message.includes("check constraint"), true);
+  });
+
+  test("a refund of nothing is refused", async () => {
+    configure();
+
+    const payment = (await recordPayment(PAID)).record;
+    const message = await thrown(() => recordRefund({ vendor: "testpay", vendorId: "re_0", paymentId: payment.id, amountCents: 0 }));
+
+    equal(message.includes("check constraint"), true);
+  });
+
+  test("a subscription that ended before it started is refused", async () => {
+    configure();
+
+    const ada = upsertCustomer({ email: "ada@example.com" });
+
+    const message = await thrown(() => upsertSubscription({
+      customerId: ada.id,
+      status: SubscriptionStatus.Canceled,
+      startedAt: new Date("2026-10-01T00:00:00Z"),
+      endedAt: new Date("2026-09-01T00:00:00Z"),
+    }));
+
+    equal(message.includes("check constraint"), true);
+  });
+
+  test("a customer with a subscription cannot be deleted", async () => {
+    configure();
+
+    const ada = upsertCustomer({ email: "ada@example.com" });
+
+    await upsertSubscription({ customerId: ada.id, status: SubscriptionStatus.Active });
+
+    const message = await thrown(() => db.query`
+      delete from billing.customers
+      where id = ${ada.id}
+    `);
+
+    equal(message.includes("foreign key"), true);
+  });
+
+  test("a payment with refunds cannot be deleted", async () => {
+    configure();
+
+    const payment = (await recordPayment(PAID)).record;
+
+    await recordRefund({ vendor: "testpay", vendorId: "re_1", paymentId: payment.id, amountCents: 100 });
+
+    const message = await thrown(() => db.query`
+      delete from billing.payments
+      where id = ${payment.id}
+    `);
+
+    equal(message.includes("foreign key"), true);
+  });
+
+  test("an event with no kind is refused", async () => {
+    const message = await thrown(() => recordEvent("testpay", "evt_2", ""));
+
+    equal(message.includes("check constraint"), true);
+  });
+
   test("recordEvent is true the first time an event is seen", () => {
     equal(recordEvent("testpay", "evt_1", "charge.succeeded"), true);
     equal(recordEvent("testpay", "evt_1", "charge.succeeded"), false);
@@ -414,12 +774,12 @@ test("billing", () => {
       },
     });
 
-    const product = upsertProduct({ name: "Team", kind: "recurring" });
-    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+    const product = upsertProduct({ name: "Team" });
+    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
 
     equal(
-      await startCheckout(price.id, { userId: "u1", email: "ada@example.com" }),
-      "https://pay.example.com/Team/5000/u1",
+      await startCheckout(price.id, { userId: U1, email: "ada@example.com" }),
+      `https://pay.example.com/Team/5000/${U1}`,
     );
   });
 
@@ -460,11 +820,11 @@ test("billing", () => {
   test("the overview page shows recurring revenue and links under the mount path", async () => {
     configure({ path: "/money" }, { authorize: () => {} });
 
-    const product = upsertProduct({ name: "Team", kind: "recurring" });
-    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+    const product = upsertProduct({ name: "Team" });
+    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
     const ada = upsertCustomer({ email: "ada@example.com" });
 
-    await upsertSubscription({ customerId: ada.id, priceId: price.id, status: "active" });
+    await upsertSubscription({ customerId: ada.id, priceId: price.id, status: SubscriptionStatus.Active });
     await recordPayment({ ...PAID, customerId: ada.id });
 
     const page = new OverviewPage({ data: loadOverview(REQ, RES) }).toHtml();
@@ -490,10 +850,10 @@ test("billing", () => {
   test("the products page has a row for each price", () => {
     configure({}, { authorize: () => {} });
 
-    const product = upsertProduct({ name: "Team", kind: "recurring" });
+    const product = upsertProduct({ name: "Team" });
 
-    upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
-    upsertPrice({ productId: product.id, amountCents: 48000, interval: "year" });
+    upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
+    upsertPrice({ productId: product.id, amountCents: 48000, interval: PriceInterval.Year });
 
     const page = new ProductsPage({ data: loadProducts(REQ, RES) }).toHtml();
 
@@ -513,20 +873,20 @@ test("billing", () => {
   test("the customer page's load returns the subscriptions, the payments and refunds newest first, and the totals", async () => {
     configure({ path: "/money" }, { authorize: () => {} });
 
-    const product = upsertProduct({ name: "Team", kind: "recurring" });
-    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: "month" });
+    const product = upsertProduct({ name: "Team" });
+    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
     const ada = upsertCustomer({ email: "ada@example.com", name: "Ada" });
     const bob = upsertCustomer({ email: "bob@example.com" });
 
     await upsertSubscription({
       customerId: ada.id,
       priceId: price.id,
-      status: "active",
+      status: SubscriptionStatus.Active,
       quantity: 2,
       startedAt: new Date("2026-10-20T00:00:00Z"),
-      trialEnd: new Date("2026-11-03T00:00:00Z"),
+      trialEndsAt: new Date("2026-11-03T00:00:00Z"),
     });
-    await upsertSubscription({ customerId: bob.id, priceId: price.id, status: "active" });
+    await upsertSubscription({ customerId: bob.id, priceId: price.id, status: SubscriptionStatus.Active });
 
     const first = (await recordPayment({ ...PAID, customerId: ada.id })).record;
 
@@ -556,7 +916,8 @@ test("billing", () => {
     equal(data.subscriptions[0].quantity, 2);
     equal(data.subscriptions[0].productName, "Team");
     equal(data.activity.map((each) => each.vendorId), ["pay_2", "re_1", "pay_1"]);
-    equal(data.activity.map((each) => each.kind), ["payment", "refund", "payment"]);
+    equal(data.activity.map((each) => each.kind), [ActivityKind.Payment, ActivityKind.Refund, ActivityKind.Payment]);
+    equal(data.activity.map((each) => each.state), [PaymentState.Succeeded, null, PaymentState.PartiallyRefunded]);
     equal(data.activity[0].netCents, 4825);
     equal(data.activity[1].grossCents, -2000);
     equal(data.activity[1].feeCents, -70);

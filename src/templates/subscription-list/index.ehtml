@@ -2,7 +2,7 @@ import { Badge } from "@elements/ui/badge";
 import { Empty } from "@elements/ui/empty";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { day, intervalName, money, statusLook, statusName } from "../../format";
-import { SubscriptionWithDetails } from "../../models";
+import { SubscriptionStatus, SubscriptionWithDetails } from "../../models";
 
 function price(subscription: SubscriptionWithDetails): string {
   if (!subscription.priceId) {
@@ -20,11 +20,11 @@ function price(subscription: SubscriptionWithDetails): string {
 
 /* The day a trial ends, for a subscription that is in its trial. */
 function trialEnds(subscription: SubscriptionWithDetails): string {
-  if (subscription.status !== "trialing" || !subscription.trialEnd) {
+  if (subscription.status !== SubscriptionStatus.Trialing || !subscription.trialEndsAt) {
     return "";
   }
 
-  return `Trial ends ${day(subscription.trialEnd)}`;
+  return `Trial ends ${day(subscription.trialEndsAt)}`;
 }
 
 /**
@@ -59,7 +59,7 @@ function trialEnds(subscription: SubscriptionWithDetails): string {
             <Badge variant={statusLook(subscription.status)}>{statusName(subscription.status)}</Badge>
             <span e:if={trialEnds(subscription) !== ""} class="text-sm text-ink-soft"> {trialEnds(subscription)}</span>
           </TableCell>
-          <TableCell>{day(subscription.currentPeriodEnd)}</TableCell>
+          <TableCell>{day(subscription.currentPeriodEndsAt)}</TableCell>
           <TableCell>{day(subscription.canceledAt)}</TableCell>
           <TableCell align="end">{price(subscription)}</TableCell>
         </tr>

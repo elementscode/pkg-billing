@@ -8,7 +8,7 @@ export interface BillingOptions {
   /** The path the app routes the overview page at. Links in the pages start with it. */
   path?: string;
 
-  /** The currency of a price or a payment recorded without one. */
+  /** The currency of a price or a payment recorded without one: its ISO 4217 code in capitals. */
   currency?: string;
 }
 
@@ -50,7 +50,7 @@ export interface BillingHooks {
 
 const DEFAULTS: Required<BillingOptions> = {
   path: "/billing",
-  currency: "usd",
+  currency: "USD",
 };
 
 let options: Required<BillingOptions> = DEFAULTS;

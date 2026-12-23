@@ -9,7 +9,7 @@ import { CustomerLifetime } from "../../models";
  */
 <CustomerLifetimeSummary (
   lifetime: CustomerLifetime,
-  currency: string = "usd",
+  currency: string = "USD",
 )>
   <div class="billing-revenue-summary">
     <Card>

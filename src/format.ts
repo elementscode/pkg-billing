@@ -1,10 +1,12 @@
 /* How billing's templates write money, days and statuses. */
 
+import { PaymentState, PayoutStatus, PriceInterval, SubscriptionStatus } from "./models";
+
 const formatters = new Map<string, Intl.NumberFormat>();
 
 /** An amount of whole cents in its currency, such as "$50.00". */
-export function money(cents: number, currency: string = "usd"): string {
-  const code = (currency || "usd").toUpperCase();
+export function money(cents: number, currency: string = "USD"): string {
+  const code = currency || "USD";
   let formatter = formatters.get(code);
 
   if (!formatter) {
@@ -35,9 +37,12 @@ export function monthName(month: string): string {
   return new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", MONTH);
 }
 
-/** A status such as "past_due" as "Past due". */
-export function statusName(status: string): string {
-  const words = status.replace(/_/g, " ");
+/** Any status or state billing shows as a badge. */
+export type AnyStatus = SubscriptionStatus | PaymentState | PayoutStatus;
+
+/** A status such as "pastDue" as "Past due". */
+export function statusName(status: AnyStatus): string {
+  const words = status.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
 
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -45,23 +50,24 @@ export function statusName(status: string): string {
 export type StatusLook = "success" | "warning" | "danger" | "neutral";
 
 /** The badge look of a payment, subscription or payout status. */
-export function statusLook(status: string): StatusLook {
+export function statusLook(status: AnyStatus): StatusLook {
   switch (status) {
-    case "succeeded":
-    case "active":
-    case "paid":
+    case PaymentState.Succeeded:
+    case SubscriptionStatus.Active:
+    case PayoutStatus.Paid:
       return "success";
 
-    case "trialing":
-    case "past_due":
-    case "partially_refunded":
-    case "pending":
-    case "in_transit":
+    case SubscriptionStatus.Trialing:
+    case SubscriptionStatus.PastDue:
+    case SubscriptionStatus.Incomplete:
+    case PaymentState.PartiallyRefunded:
+    case PayoutStatus.Pending:
+    case PayoutStatus.InTransit:
       return "warning";
 
-    case "refunded":
-    case "failed":
-    case "unpaid":
+    case PaymentState.Refunded:
+    case PayoutStatus.Failed:
+    case SubscriptionStatus.Unpaid:
       return "danger";
 
     default:
@@ -70,7 +76,7 @@ export function statusLook(status: string): StatusLook {
 }
 
 /** How often a price is charged, such as "per month", or "once". */
-export function intervalName(interval: string | null): string {
+export function intervalName(interval: PriceInterval | null): string {
   if (!interval) {
     return "once";
   }

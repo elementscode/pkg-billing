@@ -4,12 +4,68 @@
 -- payment vendor named in it. A vendor package such as @elements/billing-stripe
 -- fills these tables through the functions billing exports. vendor is the
 -- vendor's name, such as 'stripe', and vendorId is the record's id there. A
--- row the app made itself has both empty. Money is whole cents.
+-- row the app made itself has both null. Money is whole cents.
 --
 -- Every statement can run twice without error, and names only the billing
 -- schema.
 
 create schema if not exists billing;
+
+-- How often a price is charged. A price paid once has none.
+do $$
+begin
+  create type billing.priceInterval as enum ('month', 'year');
+exception
+  when duplicate_object then null;
+end;
+$$;
+
+-- The states of a subscription, in billing's own words. A vendor package
+-- maps its vendor's word to one of these.
+--
+--   incomplete  it was started and its first payment has not gone through
+--   trialing    it is in its trial and pays nothing yet
+--   active      it is paid
+--   pastDue     its latest payment failed and the vendor is trying again
+--   unpaid      the vendor stopped trying, and it is still open
+--   paused      it is on hold and nothing is charged
+--   canceled    it is over
+do $$
+begin
+  create type billing.subscriptionStatus as enum (
+    'incomplete',
+    'trialing',
+    'active',
+    'pastDue',
+    'unpaid',
+    'paused',
+    'canceled'
+  );
+exception
+  when duplicate_object then null;
+end;
+$$;
+
+-- The states of a payout to the bank.
+--
+--   pending    the vendor has made it and has not sent it
+--   inTransit  it was sent and has not arrived
+--   paid       it arrived
+--   canceled   it was called off before it was sent
+--   failed     the bank refused it
+do $$
+begin
+  create type billing.payoutStatus as enum (
+    'pending',
+    'inTransit',
+    'paid',
+    'canceled',
+    'failed'
+  );
+exception
+  when duplicate_object then null;
+end;
+$$;
 
 create or replace function billing.touchUpdatedAt()
 returns trigger
@@ -21,22 +77,26 @@ begin
 end;
 $$;
 
+-- Whether a product is bought once or is a subscription is not stored: a
+-- product is recurring when one of its prices has an interval.
 create table if not exists billing.products (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
-  name text not null,
-
-  -- A one_time product is bought once. A recurring product is a subscription.
-  kind text not null default 'one_time' check (kind in ('one_time', 'recurring')),
+  name text not null check (name <> ''),
   active boolean not null default true,
-  vendor text not null default '',
-  vendorId text not null default ''
+  vendor text check (vendor <> ''),
+  vendorId text check (vendorId <> ''),
+
+  -- A row has both a vendor and its id there, or neither.
+  constraint productsVendorPair check ((vendor is null) = (vendorId is null))
 );
 
 create unique index if not exists productsVendor
   on billing.products (vendor, vendorId)
-  where vendorId <> '';
+  where vendorId is not null;
+
+create index if not exists productsName on billing.products (name);
 
 create or replace trigger productsTouchUpdatedAt
   before update on billing.products
@@ -46,24 +106,28 @@ create table if not exists billing.prices (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
-  productId uuid not null references billing.products (id),
+  productId uuid not null references billing.products (id) on delete restrict,
 
   -- bigint, because an integer of cents stops at about $21 million.
   amountCents bigint not null check (amountCents >= 0),
-  currency text not null default 'usd',
+
+  -- The ISO 4217 code in capitals, such as USD.
+  currency text not null default 'USD' check (currency = upper(currency) and length(currency) = 3),
 
   -- null for a price paid once, else how often it is charged.
-  interval text check (interval in ('month', 'year')),
+  interval billing.priceInterval,
   active boolean not null default true,
-  vendor text not null default '',
-  vendorId text not null default ''
+  vendor text check (vendor <> ''),
+  vendorId text check (vendorId <> ''),
+
+  constraint pricesVendorPair check ((vendor is null) = (vendorId is null))
 );
 
 create index if not exists pricesProductId on billing.prices (productId);
 
 create unique index if not exists pricesVendor
   on billing.prices (vendor, vendorId)
-  where vendorId <> '';
+  where vendorId is not null;
 
 create or replace trigger pricesTouchUpdatedAt
   before update on billing.prices
@@ -73,23 +137,29 @@ create table if not exists billing.customers (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
-  email text not null default '',
-  name text not null default '',
 
-  -- The app's own id for the person, filled by the app. It is text and has
-  -- no foreign key, because the users table belongs to another package.
-  userId text,
-  vendor text not null default '',
-  vendorId text not null default ''
+  -- null when the vendor gave none. A customer can have neither.
+  email text check (email <> ''),
+  name text check (name <> ''),
+
+  -- The id of the app's user this customer is, such as identity.users.id.
+  -- The app fills it. It has no foreign key, because the users table
+  -- belongs to another package. null for a customer matched to no user.
+  userId uuid,
+  vendor text check (vendor <> ''),
+  vendorId text check (vendorId <> ''),
+
+  constraint customersVendorPair check ((vendor is null) = (vendorId is null))
 );
 
-create index if not exists customersUserId on billing.customers (userId);
-
-create index if not exists customersEmail on billing.customers (email);
+-- One user is one customer.
+create unique index if not exists customersUserId
+  on billing.customers (userId)
+  where userId is not null;
 
 create unique index if not exists customersVendor
   on billing.customers (vendor, vendorId)
-  where vendorId <> '';
+  where vendorId is not null;
 
 create or replace trigger customersTouchUpdatedAt
   before update on billing.customers
@@ -99,57 +169,93 @@ create table if not exists billing.subscriptions (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
-  customerId uuid not null references billing.customers (id),
-  priceId uuid references billing.prices (id),
+  customerId uuid not null references billing.customers (id) on delete restrict,
+  priceId uuid references billing.prices (id) on delete restrict,
+  status billing.subscriptionStatus not null default 'active',
 
-  -- The vendor's word for the state, such as active, trialing, past_due or
-  -- canceled.
-  status text not null default 'active',
-  currentPeriodEnd timestamptz,
+  -- When the subscription began, which is the start of the trial when it
+  -- has one.
+  startedAt timestamptz not null default now(),
+
+  -- When the trial ends or ended. null for a subscription with no trial.
+  trialEndsAt timestamptz,
+
+  -- When the period that is paid for ends.
+  currentPeriodEndsAt timestamptz,
+
+  -- When the cancellation was asked for. A subscription canceled at the end
+  -- of its period has canceledAt set and endedAt later.
   canceledAt timestamptz,
-  vendor text not null default '',
-  vendorId text not null default ''
+
+  -- When it stopped being a subscription. null while it runs.
+  endedAt timestamptz check (endedAt >= startedAt),
+
+  -- How many of the price the subscription is for. Two licenses is 2.
+  quantity integer not null default 1 check (quantity >= 0),
+  vendor text check (vendor <> ''),
+  vendorId text check (vendorId <> ''),
+
+  constraint subscriptionsVendorPair check ((vendor is null) = (vendorId is null)),
+
+  -- What a payment's foreign key points at, so a payment of a subscription
+  -- cannot name another customer.
+  constraint subscriptionsIdCustomer unique (id, customerId)
 );
 
 create index if not exists subscriptionsCustomerId on billing.subscriptions (customerId);
 
+create index if not exists subscriptionsPriceId on billing.subscriptions (priceId);
+
+create index if not exists subscriptionsStatus on billing.subscriptions (status);
+
 create unique index if not exists subscriptionsVendor
   on billing.subscriptions (vendor, vendorId)
-  where vendorId <> '';
+  where vendorId is not null;
 
 create or replace trigger subscriptionsTouchUpdatedAt
   before update on billing.subscriptions
   for each row execute function billing.touchUpdatedAt();
 
+-- A row is a payment that went through. Whether it was refunded since is
+-- not stored: it is the sum of the payment's rows in billing.refunds.
 create table if not exists billing.payments (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
-  customerId uuid references billing.customers (id),
-  subscriptionId uuid references billing.subscriptions (id),
+  customerId uuid references billing.customers (id) on delete restrict,
+  subscriptionId uuid,
   occurredAt timestamptz not null default now(),
 
   -- gross is what the buyer paid, tax included. fee is what the vendor kept.
   -- net is what reaches the bank: gross less fee.
   grossCents bigint not null check (grossCents >= 0),
-  feeCents bigint not null default 0,
-  taxCents bigint not null default 0,
-  netCents bigint not null,
-  currency text not null default 'usd',
-  description text not null default '',
-  vendor text not null,
-  vendorId text not null,
+  feeCents bigint not null default 0 check (feeCents >= 0),
+  taxCents bigint not null default 0 check (taxCents >= 0),
+  netCents bigint generated always as (grossCents - feeCents) stored,
+  currency text not null default 'USD' check (currency = upper(currency) and length(currency) = 3),
 
-  -- succeeded, then partially_refunded or refunded once refunds are recorded.
-  status text not null default 'succeeded',
+  -- What the payment was for. Empty when the vendor gave no text.
+  description text not null default '',
+  vendor text not null check (vendor <> ''),
+  vendorId text not null check (vendorId <> ''),
 
   -- One row per vendor record, so recording a payment twice keeps one.
-  constraint paymentsVendor unique (vendor, vendorId)
+  constraint paymentsVendor unique (vendor, vendorId),
+
+  -- A payment of a subscription is by that subscription's customer.
+  constraint paymentsSubscriptionHasCustomer check (subscriptionId is null or customerId is not null),
+
+  constraint paymentsSubscriptionCustomer
+    foreign key (subscriptionId, customerId)
+    references billing.subscriptions (id, customerId)
+    on delete restrict
 );
 
 create index if not exists paymentsOccurredAt on billing.payments (occurredAt);
 
 create index if not exists paymentsCustomerId on billing.payments (customerId);
+
+create index if not exists paymentsSubscriptionId on billing.payments (subscriptionId, customerId);
 
 create or replace trigger paymentsTouchUpdatedAt
   before update on billing.payments
@@ -159,19 +265,21 @@ create table if not exists billing.refunds (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
-  paymentId uuid not null references billing.payments (id),
+  paymentId uuid not null references billing.payments (id) on delete restrict,
   occurredAt timestamptz not null default now(),
-  amountCents bigint not null check (amountCents >= 0),
+  amountCents bigint not null check (amountCents > 0),
 
   -- The part of the payment's fee the vendor gave back with the refund.
-  feeRefundedCents bigint not null default 0,
-  vendor text not null,
-  vendorId text not null,
+  feeRefundedCents bigint not null default 0 check (feeRefundedCents >= 0),
+  vendor text not null check (vendor <> ''),
+  vendorId text not null check (vendorId <> ''),
 
   constraint refundsVendor unique (vendor, vendorId)
 );
 
 create index if not exists refundsPaymentId on billing.refunds (paymentId);
+
+create index if not exists refundsOccurredAt on billing.refunds (occurredAt);
 
 create or replace trigger refundsTouchUpdatedAt
   before update on billing.refunds
@@ -185,11 +293,13 @@ create table if not exists billing.payouts (
 
   -- The day the money is expected in the bank account.
   arrivalOn date,
+
+  -- Below zero when the vendor took money back from the bank account.
   amountCents bigint not null,
-  currency text not null default 'usd',
-  vendor text not null,
-  vendorId text not null,
-  status text not null default 'paid',
+  currency text not null default 'USD' check (currency = upper(currency) and length(currency) = 3),
+  status billing.payoutStatus not null default 'paid',
+  vendor text not null check (vendor <> ''),
+  vendorId text not null check (vendorId <> ''),
 
   constraint payoutsVendor unique (vendor, vendorId)
 );
@@ -201,14 +311,16 @@ create or replace trigger payoutsTouchUpdatedAt
   for each row execute function billing.touchUpdatedAt();
 
 -- One row per vendor event that was handled, such as a webhook delivery, so
--- an event delivered twice is handled once.
+-- an event delivered twice is handled once. kind is the vendor's own name
+-- for the event, such as charge.succeeded. A vendor adds names, so it is
+-- text.
 create table if not exists billing.events (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
-  vendor text not null,
-  vendorId text not null,
-  kind text not null default '',
+  vendor text not null check (vendor <> ''),
+  vendorId text not null check (vendorId <> ''),
+  kind text not null check (kind <> ''),
 
   constraint eventsVendor unique (vendor, vendorId)
 );

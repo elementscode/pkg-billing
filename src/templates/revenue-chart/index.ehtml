@@ -27,7 +27,7 @@ function bars(months: MonthOfPayments[]): MonthBar[] {
 function dollars(currency: string): Intl.NumberFormat {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
-    currency: (currency || "usd").toUpperCase(),
+    currency: currency || "USD",
     maximumFractionDigits: 0,
   });
 }
@@ -38,7 +38,7 @@ function dollars(currency: string): Intl.NumberFormat {
  */
 <RevenueChart (
   months: MonthOfPayments[],
-  currency: string = "usd",
+  currency: string = "USD",
 )>
   <BarChart
     class="billing-revenue-chart"

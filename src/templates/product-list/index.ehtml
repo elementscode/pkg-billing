@@ -2,7 +2,7 @@ import { Badge } from "@elements/ui/badge";
 import { Empty } from "@elements/ui/empty";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { intervalName, money } from "../../format";
-import { PriceWithProduct, Product } from "../../models";
+import { PriceWithProduct, Product, ProductKind } from "../../models";
 
 /** One row of the table: a product with one of its prices, or with none. */
 interface ProductRow {
@@ -38,7 +38,7 @@ function amount(price: PriceWithProduct | null): string {
 }
 
 function kindName(product: Product): string {
-  if (product.kind === "recurring") {
+  if (product.kind === ProductKind.Recurring) {
     return "Recurring";
   }
 

@@ -41,7 +41,7 @@ function payer(payment: PaymentWithCustomer): string {
             <span class="billing-payment-id">{payment.vendorId}</span>
           </TableCell>
           <TableCell>
-            <Badge variant={statusLook(payment.status)}>{statusName(payment.status)}</Badge>
+            <Badge variant={statusLook(payment.state)}>{statusName(payment.state)}</Badge>
           </TableCell>
           <TableCell align="end">{money(payment.grossCents, payment.currency)}</TableCell>
           <TableCell align="end">{money(payment.feeCents, payment.currency)}</TableCell>

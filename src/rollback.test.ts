@@ -8,6 +8,7 @@
  */
 import { test, equal, db } from "@elements/app";
 import { configure } from "./configure";
+import { PaymentState } from "./models";
 import { findPaymentByVendorId, findRefundByVendorId, recordPayment, recordRefund } from "./services";
 
 const VENDOR = "rollbacktest";
@@ -119,7 +120,7 @@ test("billing hooks and rollback", () => {
     }
 
     equal(findRefundByVendorId(VENDOR, "re_1"), undefined);
-    equal(findPaymentByVendorId(VENDOR, "pay_1")?.status, "succeeded");
+    equal(findPaymentByVendorId(VENDOR, "pay_1")?.state, PaymentState.Succeeded);
 
     cleanUp();
   });

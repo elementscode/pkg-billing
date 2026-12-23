@@ -48,7 +48,7 @@ function plan(subscription: SubscriptionWithDetails): string {
             <Badge variant={statusLook(subscription.status)}>{statusName(subscription.status)}</Badge>
           </TableCell>
           <TableCell>{day(subscription.startedAt)}</TableCell>
-          <TableCell>{day(subscription.trialEnd)}</TableCell>
+          <TableCell>{day(subscription.trialEndsAt)}</TableCell>
           <TableCell>{day(subscription.endedAt)}</TableCell>
         </tr>
       </tbody>

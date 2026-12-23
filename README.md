@@ -12,34 +12,98 @@ as an integer number of cents.
 The tables are in the `billing` Postgres schema. The build applies the
 migration in `src/migrations/` when the app installs the package.
 
-| Table | Rows |
+| Table | Columns besides `id`, `createdAt` and `updatedAt` |
 |---|---|
-| `billing.products` | `name`, `kind` (`one_time` or `recurring`), `active`, `vendor`, `vendorId`. |
-| `billing.prices` | `productId`, `amountCents`, `currency`, `interval` (null, `month` or `year`), `active`, `vendor`, `vendorId`. |
-| `billing.customers` | `email`, `name`, `userId` (text, filled by the app, may be null), `vendor`, `vendorId`. |
-| `billing.subscriptions` | `customerId`, `priceId`, `status`, `currentPeriodEnd`, `canceledAt`, `startedAt`, `trialEnd`, `quantity`, `endedAt`, `vendor`, `vendorId`. |
-| `billing.payments` | `customerId`, `subscriptionId`, `occurredAt`, `grossCents`, `feeCents`, `taxCents`, `netCents`, `currency`, `description`, `vendor`, `vendorId`, `status` (`succeeded`, `partially_refunded`, `refunded`). |
+| `billing.products` | `name`, `active`, `vendor`, `vendorId`. |
+| `billing.prices` | `productId`, `amountCents`, `currency`, `interval` (`billing.priceInterval`, null for a price paid once), `active`, `vendor`, `vendorId`. |
+| `billing.customers` | `email`, `name`, `userId` (`uuid`), `vendor`, `vendorId`. |
+| `billing.subscriptions` | `customerId`, `priceId`, `status` (`billing.subscriptionStatus`), `startedAt`, `trialEndsAt`, `currentPeriodEndsAt`, `canceledAt`, `endedAt`, `quantity`, `vendor`, `vendorId`. |
+| `billing.payments` | `customerId`, `subscriptionId`, `occurredAt`, `grossCents`, `feeCents`, `taxCents`, `netCents` (generated: `grossCents - feeCents`), `currency`, `description`, `vendor`, `vendorId`. |
 | `billing.refunds` | `paymentId`, `occurredAt`, `amountCents`, `feeRefundedCents`, `vendor`, `vendorId`. |
-| `billing.payouts` | `occurredAt`, `arrivalOn`, `amountCents`, `currency`, `vendor`, `vendorId`, `status`. |
-| `billing.events` | One row per vendor event that was handled: `vendor`, `vendorId`, `kind`. |
+| `billing.payouts` | `occurredAt`, `arrivalOn`, `amountCents`, `currency`, `status` (`billing.payoutStatus`), `vendor`, `vendorId`. |
+| `billing.events` | One row per vendor event that was handled: `vendor`, `vendorId`, `kind` (the vendor's name for the event). |
 
-A subscription has four fields that say when it ran and how much it is for.
-They were added by the second migration, so a row written before it has the
-dates null and `quantity` 1.
+One migration creates the schema. Every statement in the migration can run
+twice.
+
+A subscription has five times and a quantity.
 
 | Column | Type | Meaning |
 |---|---|---|
-| `startedAt` | `timestamptz`, may be null | When the subscription began. With a trial, the start of the trial. |
-| `trialEnd` | `timestamptz`, may be null | When the trial ends or ended. Null with no trial. |
+| `startedAt` | `timestamptz not null default now()` | When the subscription began. With a trial, the start of the trial. |
+| `trialEndsAt` | `timestamptz`, may be null | When the trial ends or ended. Null with no trial. |
+| `currentPeriodEndsAt` | `timestamptz`, may be null | When the period that is paid for ends. |
+| `canceledAt` | `timestamptz`, may be null | When the cancellation was requested. |
+| `endedAt` | `timestamptz`, may be null | When it stopped being a subscription. Never before `startedAt`. |
 | `quantity` | `integer not null default 1` | How many of the price the subscription is for. Two licenses is 2. |
-| `endedAt` | `timestamptz`, may be null | When it stopped being a subscription. |
 
-`canceledAt` is when the cancellation was requested. A subscription canceled
-at the end of its period has `canceledAt` set and `endedAt` later.
+A subscription canceled at the end of its period has `canceledAt` set and
+`endedAt` later.
 
 `vendor` is the vendor's name, such as `stripe`, and `vendorId` is the id of
-the record at that vendor. A row the app made itself has both empty. Payments,
-refunds, payouts and events have one row per `vendor` and `vendorId`.
+the record at that vendor. A product, price, customer or subscription the app
+made itself has both null, and a row has both or neither. No two rows of a
+table have the same `vendor` and `vendorId`. Payments, refunds, payouts and
+events always have both.
+
+`currency` is the ISO 4217 code in capitals, such as `USD`. A check
+constraint refuses `usd`.
+
+`billing.customers.userId` is the id of the app's user, such as
+`identity.users.id`. The app fills the column. The column has no foreign key,
+because the users table belongs to another package. No two customers have the
+same `userId`. A customer's `email` and `name` are null when no one gave one.
+
+Every foreign key has `on delete restrict`: a product with prices, a customer
+with subscriptions or payments, a price with subscriptions, a subscription
+with payments and a payment with refunds cannot be deleted. A payment of a
+subscription has the subscription's customer: a foreign key on
+`(subscriptionId, customerId)` refuses any other customer.
+
+Three values are not stored, because other columns or other rows decide them:
+
+- `payments.netCents` is a generated column. An `insert` that names
+  `netCents` fails.
+- A payment's refunded amount and state are computed from the payment's rows
+  in `billing.refunds` by every query that reads a payment. `Payment` has
+  them as `refundedCents` and `state`.
+- A product's kind is computed from its prices. `Product.kind` is
+  `ProductKind.Recurring` when one of the product's prices has an interval,
+  and `ProductKind.OneTime` otherwise.
+
+## Enums
+
+Each enum is exported from `@elements/billing` and from
+`@elements/billing/models`. The value of each member is the label Postgres
+stores, in camelCase.
+
+| TypeScript enum | Postgres type | Labels |
+|---|---|---|
+| `PriceInterval` | `billing.priceInterval` | `month`, `year` |
+| `SubscriptionStatus` | `billing.subscriptionStatus` | `incomplete`, `trialing`, `active`, `pastDue`, `unpaid`, `paused`, `canceled` |
+| `PayoutStatus` | `billing.payoutStatus` | `pending`, `inTransit`, `paid`, `canceled`, `failed` |
+| `PaymentState` | none, computed from refunds | `succeeded`, `partiallyRefunded`, `refunded` |
+| `ProductKind` | none, computed from prices | `oneTime`, `recurring` |
+| `ActivityKind` | none, a row of `listCustomerActivity` | `payment`, `refund` |
+
+The subscription statuses are billing's own. `incomplete` is a subscription
+whose first payment has not gone through. `trialing` pays nothing yet.
+`active` is paid. `pastDue` has a failed payment that the vendor is trying
+again. `unpaid` is open after the vendor stopped trying. `paused` is on hold.
+`canceled` is over. A vendor package maps each of its vendor's words to one
+of these and throws on a word it does not know.
+
+## Recurring Revenue
+
+Recurring revenue has one definition, in `src/models.ts`.
+`monthlyRecurringRevenue()` and `@elements/saas-metrics` both call it.
+
+| Function | Result |
+|---|---|
+| `isPaying(status)` | True for `active` and `pastDue`. |
+| `isRunning(status)` | True for `trialing`, `active` and `pastDue`. |
+| `monthlyCents(amountCents, interval, quantity?)` | The price times the quantity for a monthly price. For a yearly price, the price times the quantity, divided by 12 and rounded to the nearest cent. 0 for a price with no interval. |
+| `recurringCents(subscription, at?)` | `monthlyCents` of the subscription's price and quantity when `isPaying(status)` is true and `endedAt` is null or after `at`. Otherwise 0. A row of `listSubscriptions()` is a valid argument. |
 
 ## The `index.ts` edits
 
@@ -96,7 +160,7 @@ app.route("/billing/customers/:id", billingCustomer);
 ```jsoc config.jsoc
 billing: {
   path: "/billing",
-  currency: "usd",
+  currency: "USD",
 },
 ```
 
@@ -107,7 +171,7 @@ function configure(opts?: BillingOptions, hooks?: BillingHooks): void;
 
 interface BillingOptions {
   path?: string;     // where the app routes the overview page, "/billing" by default
-  currency?: string; // the currency of a price or payment recorded without one, "usd" by default
+  currency?: string; // the currency of a price or payment recorded without one, "USD" by default
 }
 
 interface BillingHooks {
@@ -135,8 +199,8 @@ interface CheckoutRequest {
   and the payment the refund belongs to.
 - `onPayout` is called the first time a payout is recorded.
 - `onSubscriptionChanged` is called when a subscription is added, and when the
-  status, the price, the quantity, `currentPeriodEnd`, `canceledAt`,
-  `startedAt`, `trialEnd` or `endedAt` of a subscription changes.
+  status, the price, the quantity, `startedAt`, `trialEndsAt`,
+  `currentPeriodEndsAt`, `canceledAt` or `endedAt` of a subscription changes.
 - Billing calls each `on` hook inside the `db.tx()` that writes the row. The
   rows a hook writes commit with billing's row. When a hook throws, billing's
   row and the hook's rows are rolled back, and the error reaches the caller.
@@ -176,24 +240,24 @@ write `await` in front of each call.
 
 | Function | Result |
 |---|---|
-| `upsertProduct(input)` | Adds a product, or changes the product with the same `id` or the same `vendor` and `vendorId`. Returns the product. |
+| `upsertProduct(input)` | Adds a product, or changes the product with the same `id` or the same `vendor` and `vendorId`. The input has no `kind`. Returns the product. |
 | `upsertPrice(input)` | Adds or changes a price, found the same way. Returns the price. |
 | `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. A field left out keeps its value. Returns the customer. |
-| `upsertSubscription(input)` | Adds or changes a subscription and calls `onSubscriptionChanged` when the subscription is new or changed. `customerId` and `status` are required. `priceId`, `currentPeriodEnd`, `canceledAt`, `startedAt`, `trialEnd`, `quantity` and `endedAt` are optional: one left out keeps the value the row has, and on a new row is null, with `quantity` 1. A date passed as null is cleared. Returns the subscription. |
-| `recordPayment(input)` | Records a payment once per `vendor` and `vendorId` and calls `onPaid`. Returns `{ record, isNew }`. |
-| `recordRefund(input)` | Records a refund once, sets the payment's status and calls `onRefunded`. Returns `{ record, isNew }`. |
-| `recordPayout(input)` | Records a payout once and calls `onPayout`. Returns `{ record, isNew }`. |
-| `recordEvent(vendor, vendorId, kind?)` | Marks a vendor event as handled. Returns true the first time and false after that. |
+| `upsertSubscription(input)` | Adds or changes a subscription and calls `onSubscriptionChanged` when the subscription is new or changed. `customerId` and `status` are required. `status` is a `SubscriptionStatus`. `priceId`, `startedAt`, `trialEndsAt`, `currentPeriodEndsAt`, `canceledAt`, `endedAt` and `quantity` are optional: one left out keeps the value the row has, and on a new row is null, with `startedAt` now and `quantity` 1. A date other than `startedAt` passed as null is cleared. Returns the subscription. |
+| `recordPayment(input)` | Records a payment once per `vendor` and `vendorId` and calls `onPaid`. The input has no `netCents`. With a `subscriptionId` and no `customerId`, the payment takes the subscription's customer. Returns `{ record, isNew }`. |
+| `recordRefund(input)` | Records a refund once and calls `onRefunded` with the refund and the payment, which has the new `refundedCents` and `state`. `amountCents` is more than zero. Returns `{ record, isNew }`. |
+| `recordPayout(input)` | Records a payout once and calls `onPayout`. `status` is a `PayoutStatus`, `PayoutStatus.Paid` when left out. Returns `{ record, isNew }`. |
+| `recordEvent(vendor, vendorId, kind)` | Marks a vendor event as handled. Returns true the first time and false after that. |
 | `startCheckout(priceId, buyer, urls?)` | Makes the buyer a customer and returns the URL from the `checkout` hook. |
-| `subscriptionOf(userId)` | The subscription of the customer with that `userId`, or undefined. A subscription that is being paid is returned before one that ended. |
-| `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, trials, currency }`. `monthlyCents` and `subscriptions` cover the subscriptions that are paying: status `active` or `past_due`, and `endedAt` empty or in the future. Each one counts its price times its `quantity`, and a yearly price counts as a twelfth. A `trialing` subscription pays nothing yet, so it is in neither figure and is counted in `trials`. A `canceled` or ended subscription is in none of the three. |
+| `subscriptionOf(userId)` | The subscription of the customer with that `userId`, or undefined. A subscription whose status is `active`, `trialing` or `pastDue` is returned before any other. |
+| `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, trials, currency }`. `monthlyCents` is the sum of `recurringCents` over the subscriptions, and `subscriptions` counts the subscriptions that are paying: status `active` or `pastDue`, and `endedAt` null or in the future. A `trialing` subscription pays nothing yet, so it is in neither figure and is counted in `trials`. A `canceled` or ended subscription is in none of the three. |
 | `paymentsByMonth(months?, until?)` | One row per month, oldest first: `month`, `payments`, `grossCents`, `feeCents`, `netCents`, `refundedCents`. |
 | `customerSince(id)` | The day a customer began: the earliest of the start of their subscriptions, their payments and the day their row was added. Throws a `NotFoundError` when no customer has the id. |
-| `listCustomerActivity(customerId)` | Every payment and refund of one customer, the newest first, each with `kind` (`payment` or `refund`), `grossCents`, `feeCents` and `netCents`. The amounts of a refund are negative. |
+| `listCustomerActivity(customerId)` | Every payment and refund of one customer, the newest first, each with `kind` (an `ActivityKind`), `state` (a `PaymentState`, null for a refund), `grossCents`, `feeCents` and `netCents`. The amounts of a refund are negative. |
 | `listProducts()`, `listPrices(productId?)`, `listCustomers()`, `listSubscriptions(customerId?)`, `listPayments(limit?)`, `listRefunds(paymentId?)`, `listPayouts()` | The rows of each table. Prices come with the product name, customers with their payment totals, subscriptions with customer, product and price, payments with the customer. |
 | `findProduct(id)`, `findPrice(id)`, `findCustomer(id)`, `findSubscription(id)`, `findPayment(id)`, `findRefund(id)`, `findPayout(id)` | The row with that id. Throws a `NotFoundError` when no row has the id. |
 | `findProductByVendorId(vendor, vendorId)` and the same for price, customer, subscription, payment, refund and payout | The row a vendor knows by `vendorId`, or undefined. |
-| `findCustomerByUserId(userId)` | The customer the app matched to a user, or undefined. |
+| `findCustomerByUserId(userId)` | The customer whose `userId` is that user's id, or undefined. |
 
 A record function that is given a `vendor` and `vendorId` it has recorded
 before changes no row, calls no hook and returns the first row with
@@ -286,5 +350,10 @@ revenue figure.
 ## Tests
 
 `src/test.ts` checks the record, upsert and summary functions and the pages.
+It writes and reads back every label of each enum, and checks that Postgres
+refuses a value outside an enum, a currency in lower case, a `vendor` with no
+`vendorId`, a second customer for one user, a payment of a subscription that
+names another customer, an `insert` that names `netCents`, a refund of zero
+and a delete of a row that other rows reference.
 `src/rollback.test.ts` commits for real and proves that a hook that writes a
 row and then throws leaves neither the payment nor the hook's row.

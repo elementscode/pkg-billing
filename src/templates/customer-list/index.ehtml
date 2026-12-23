@@ -10,7 +10,7 @@ import { CustomerWithTotals } from "../../models";
  */
 <CustomerList (
   customers: CustomerWithTotals[],
-  currency: string = "usd",
+  currency: string = "USD",
   path: string = "/billing",
 )>
   <Empty e:if={customers.length === 0} variant="outline" class="flex-none"
@@ -27,9 +27,9 @@ import { CustomerWithTotals } from "../../models";
       </thead>
       <tbody>
         <tr e:for={customer of customers}>
-          <TableCell>{customer.email}</TableCell>
+          <TableCell>{customer.email ?? ""}</TableCell>
           <TableCell>
-            <a href={`${path}/customers/${customer.id}`}>{customer.name || customer.email}</a>
+            <a href={`${path}/customers/${customer.id}`}>{customer.name || customer.email || "Customer"}</a>
           </TableCell>
           <TableCell align="end">{customer.payments}</TableCell>
           <TableCell align="end">{money(customer.grossCents, currency)}</TableCell>

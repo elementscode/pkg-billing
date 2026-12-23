@@ -10,32 +10,50 @@ import {
   MonthOfPayments,
   Payment,
   PaymentInput,
+  PaymentState,
   PaymentWithCustomer,
   Payout,
   PayoutInput,
+  PayoutStatus,
   Price,
   PriceInput,
   PriceWithProduct,
   Product,
   ProductInput,
+  ProductKind,
   Recorded,
   RecurringRevenue,
+  RecurringTerms,
   Refund,
   RefundInput,
   Subscription,
   SubscriptionInput,
+  SubscriptionStatus,
   SubscriptionWithDetails,
+  ActivityKind,
+  isPaying,
+  recurringCents,
 } from "./models";
 
 /* The columns of each table that its model holds, in one place so every
    query of a table returns the same row. */
+/* A product's kind is not stored. It is recurring when one of its prices
+   has an interval. The table is read as pr. */
 const PRODUCT: Sql = sql`
-  id,
-  name,
-  kind,
-  active,
-  vendor,
-  vendorId
+  pr.id,
+  pr.name,
+  case
+    when exists (
+      select 1
+      from billing.prices
+      where productId = pr.id
+        and interval is not null
+    ) then ${ProductKind.Recurring}::text
+    else ${ProductKind.OneTime}::text
+  end as kind,
+  pr.active,
+  pr.vendor,
+  pr.vendorId
 `;
 
 const PRICE: Sql = sql`
@@ -63,30 +81,47 @@ const SUBSCRIPTION: Sql = sql`
   customerId,
   priceId,
   status,
-  currentPeriodEnd,
-  canceledAt,
   startedAt,
-  trialEnd,
-  quantity,
+  trialEndsAt,
+  currentPeriodEndsAt,
+  canceledAt,
   endedAt,
+  quantity,
   vendor,
   vendorId
 `;
 
+/* What was refunded of the payment read as p: the sum of its refunds. A
+   payment's refunded state is told from this sum each time it is read, so
+   it cannot disagree with the refunds. */
+const REFUNDED: Sql = sql`
+  left join lateral (
+    select coalesce(sum(amountCents), 0)::bigint as cents
+    from billing.refunds
+    where paymentId = p.id
+  ) r on true
+`;
+
+/* The columns of a payment, read as p and joined with REFUNDED as r. */
 const PAYMENT: Sql = sql`
-  id,
-  customerId,
-  subscriptionId,
-  occurredAt,
-  grossCents,
-  feeCents,
-  taxCents,
-  netCents,
-  currency,
-  description,
-  vendor,
-  vendorId,
-  status
+  p.id,
+  p.customerId,
+  p.subscriptionId,
+  p.occurredAt,
+  p.grossCents,
+  p.feeCents,
+  p.taxCents,
+  p.netCents,
+  p.currency,
+  p.description,
+  p.vendor,
+  p.vendorId,
+  r.cents as refundedCents,
+  case
+    when r.cents = 0 then ${PaymentState.Succeeded}::text
+    when r.cents >= p.grossCents then ${PaymentState.Refunded}::text
+    else ${PaymentState.PartiallyRefunded}::text
+  end as state
 `;
 
 const REFUND: Sql = sql`
@@ -106,15 +141,21 @@ const PAYOUT: Sql = sql`
   arrivalOn::text as arrivalOn,
   amountCents,
   currency,
+  status,
   vendor,
-  vendorId,
-  status
+  vendorId
 `;
 
 function checkCents(cents: number, what: string): void {
   if (!Number.isInteger(cents)) {
     throw new ValidationError(`${what} must be a whole number of cents.`);
   }
+}
+
+/* The vendor and vendorId of an input as they are stored: null when the
+   input has none. */
+function orNull(value: string | null | undefined): string | null {
+  return value ? value : null;
 }
 
 /* A vendor record is named by both its vendor and its id there. */
@@ -130,8 +171,8 @@ function checkVendor(vendor: string, vendorId: string): void {
 export function listProducts(): Product[] {
   return db.query<Product>`
     select ${PRODUCT}
-    from billing.products
-    order by name, id
+    from billing.products pr
+    order by pr.name, pr.id
   `.all();
 }
 
@@ -139,8 +180,8 @@ export function listProducts(): Product[] {
 export function findProduct(id: string): Product {
   return db.query<Product>`
     select ${PRODUCT}
-    from billing.products
-    where id = ${id}
+    from billing.products pr
+    where pr.id = ${id}
   `.firstOrThrow(new NotFoundError("No product has that id."));
 }
 
@@ -152,10 +193,9 @@ export function findProduct(id: string): Product {
 export function findProductByVendorId(vendor: string, vendorId: string): Product | undefined {
   return db.query<Product>`
     select ${PRODUCT}
-    from billing.products
-    where vendor = ${vendor}
-      and vendorId = ${vendorId}
-      and vendorId <> ''
+    from billing.products pr
+    where pr.vendor = ${vendor}
+      and pr.vendorId = ${vendorId}
   `.first();
 }
 
@@ -165,42 +205,49 @@ export function findProductByVendorId(vendor: string, vendorId: string): Product
  * @server
  */
 export function upsertProduct(input: ProductInput): Product {
-  const vendor = input.vendor ?? "";
-  const vendorId = input.vendorId ?? "";
+  const vendor = orNull(input.vendor);
+  const vendorId = orNull(input.vendorId);
 
   return db.tx(() => {
-    const existing = input.id ? findProduct(input.id) : findProductByVendorId(vendor, vendorId);
+    let existing: Product | undefined;
+
+    if (input.id) {
+      existing = findProduct(input.id);
+    }
+    else if (vendor && vendorId) {
+      existing = findProductByVendorId(vendor, vendorId);
+    }
 
     if (existing) {
-      return db.query<Product>`
+      db.query`
         update billing.products
         set
           name = ${input.name},
-          kind = ${input.kind ?? existing.kind},
           active = ${input.active ?? existing.active},
-          vendor = ${input.vendor ?? existing.vendor},
-          vendorId = ${input.vendorId ?? existing.vendorId}
+          vendor = ${vendor ?? existing.vendor},
+          vendorId = ${vendorId ?? existing.vendorId}
         where id = ${existing.id}
-        returning ${PRODUCT}
-      `.firstOrThrow();
+      `;
+
+      return findProduct(existing.id);
     }
 
-    return db.query<Product>`
+    const added = db.query<{ id: string }>`
       insert into billing.products (
         name,
-        kind,
         active,
         vendor,
         vendorId
       ) values (
         ${input.name},
-        ${input.kind ?? "one_time"},
         ${input.active ?? true},
         ${vendor},
         ${vendorId}
       )
-      returning ${PRODUCT}
+      returning id
     `.firstOrThrow();
+
+    return findProduct(added.id);
   });
 }
 
@@ -253,7 +300,6 @@ export function findPriceByVendorId(vendor: string, vendorId: string): Price | u
     from billing.prices
     where vendor = ${vendor}
       and vendorId = ${vendorId}
-      and vendorId <> ''
   `.first();
 }
 
@@ -263,13 +309,20 @@ export function findPriceByVendorId(vendor: string, vendorId: string): Price | u
  * @server
  */
 export function upsertPrice(input: PriceInput): Price {
-  const vendor = input.vendor ?? "";
-  const vendorId = input.vendorId ?? "";
+  const vendor = orNull(input.vendor);
+  const vendorId = orNull(input.vendorId);
 
   checkCents(input.amountCents, "A price");
 
   return db.tx(() => {
-    const existing = input.id ? findPrice(input.id) : findPriceByVendorId(vendor, vendorId);
+    let existing: Price | undefined;
+
+    if (input.id) {
+      existing = findPrice(input.id);
+    }
+    else if (vendor && vendorId) {
+      existing = findPriceByVendorId(vendor, vendorId);
+    }
 
     if (existing) {
       return db.query<Price>`
@@ -280,8 +333,8 @@ export function upsertPrice(input: PriceInput): Price {
           currency = ${input.currency ?? existing.currency},
           interval = ${input.interval === undefined ? existing.interval : input.interval},
           active = ${input.active ?? existing.active},
-          vendor = ${input.vendor ?? existing.vendor},
-          vendorId = ${input.vendorId ?? existing.vendorId}
+          vendor = ${vendor ?? existing.vendor},
+          vendorId = ${vendorId ?? existing.vendorId}
         where id = ${existing.id}
         returning ${PRICE}
       `.firstOrThrow();
@@ -383,7 +436,7 @@ export function listCustomerActivity(customerId: string): CustomerActivity[] {
       a.id,
       a.occurredAt,
       a.description,
-      a.status,
+      a.state,
       a.grossCents::float8 as grossCents,
       a.feeCents::float8 as feeCents,
       a.netCents::float8 as netCents,
@@ -391,27 +444,32 @@ export function listCustomerActivity(customerId: string): CustomerActivity[] {
       a.vendorId
     from (
       select
-        'payment' as kind,
+        ${ActivityKind.Payment}::text as kind,
         p.id,
         p.occurredAt,
         p.description,
-        p.status,
+        case
+          when r.cents = 0 then ${PaymentState.Succeeded}::text
+          when r.cents >= p.grossCents then ${PaymentState.Refunded}::text
+          else ${PaymentState.PartiallyRefunded}::text
+        end as state,
         p.grossCents,
         p.feeCents,
         p.netCents,
         p.currency,
         p.vendorId
       from billing.payments p
+      ${REFUNDED}
       where p.customerId = ${customerId}
 
       union all
 
       select
-        'refund' as kind,
+        ${ActivityKind.Refund}::text as kind,
         r.id,
         r.occurredAt,
         p.description,
-        '' as status,
+        null as state,
         -r.amountCents as grossCents,
         -r.feeRefundedCents as feeCents,
         r.feeRefundedCents - r.amountCents as netCents,
@@ -436,13 +494,12 @@ export function findCustomerByVendorId(vendor: string, vendorId: string): Custom
     from billing.customers
     where vendor = ${vendor}
       and vendorId = ${vendorId}
-      and vendorId <> ''
   `.first();
 }
 
 /**
- * The customer the app matched to one of its users, or undefined. With
- * more than one, the customer added first.
+ * The customer the app matched to one of its users, or undefined. userId
+ * is the user's id, a uuid.
  *
  * @server
  */
@@ -451,8 +508,6 @@ export function findCustomerByUserId(userId: string): Customer | undefined {
     select ${CUSTOMER}
     from billing.customers
     where userId = ${userId}
-    order by id
-    limit 1
   `.first();
 }
 
@@ -462,8 +517,8 @@ function customerFor(input: CustomerInput): Customer | undefined {
     return findCustomer(input.id);
   }
 
-  if (input.vendorId) {
-    return findCustomerByVendorId(input.vendor ?? "", input.vendorId);
+  if (input.vendor && input.vendorId) {
+    return findCustomerByVendorId(input.vendor, input.vendorId);
   }
 
   if (input.userId) {
@@ -487,11 +542,11 @@ export function upsertCustomer(input: CustomerInput): Customer {
       return db.query<Customer>`
         update billing.customers
         set
-          email = ${input.email ?? existing.email},
-          name = ${input.name ?? existing.name},
+          email = ${orNull(input.email) ?? existing.email},
+          name = ${orNull(input.name) ?? existing.name},
           userId = ${input.userId ?? existing.userId},
-          vendor = ${input.vendor ?? existing.vendor},
-          vendorId = ${input.vendorId ?? existing.vendorId}
+          vendor = ${orNull(input.vendor) ?? existing.vendor},
+          vendorId = ${orNull(input.vendorId) ?? existing.vendorId}
         where id = ${existing.id}
         returning ${CUSTOMER}
       `.firstOrThrow();
@@ -505,11 +560,11 @@ export function upsertCustomer(input: CustomerInput): Customer {
         vendor,
         vendorId
       ) values (
-        ${input.email ?? ""},
-        ${input.name ?? ""},
+        ${orNull(input.email)},
+        ${orNull(input.name)},
         ${input.userId ?? null},
-        ${input.vendor ?? ""},
-        ${input.vendorId ?? ""}
+        ${orNull(input.vendor)},
+        ${orNull(input.vendorId)}
       )
       returning ${CUSTOMER}
     `.firstOrThrow();
@@ -533,16 +588,16 @@ export function listSubscriptions(customerId?: string): SubscriptionWithDetails[
       s.customerId,
       s.priceId,
       s.status,
-      s.currentPeriodEnd,
-      s.canceledAt,
       s.startedAt,
-      s.trialEnd,
-      s.quantity,
+      s.trialEndsAt,
+      s.currentPeriodEndsAt,
+      s.canceledAt,
       s.endedAt,
+      s.quantity,
       s.vendor,
       s.vendorId,
-      c.email as customerEmail,
-      c.name as customerName,
+      coalesce(c.email, '') as customerEmail,
+      coalesce(c.name, '') as customerName,
       coalesce(pr.name, '') as productName,
       coalesce(p.amountCents, 0)::float8 as amountCents,
       coalesce(p.currency, '') as currency,
@@ -576,13 +631,12 @@ export function findSubscriptionByVendorId(vendor: string, vendorId: string): Su
     from billing.subscriptions
     where vendor = ${vendor}
       and vendorId = ${vendorId}
-      and vendorId <> ''
   `.first();
 }
 
 /**
- * The subscription of one of the app's users, or undefined when the user
- * has none. A subscription that is being paid comes before one that has
+ * The subscription of one of the app's users, by the user's id, or
+ * undefined when the user has none. A subscription that is being paid comes before one that has
  * ended, and a newer one before an older one.
  *
  * @server
@@ -594,19 +648,19 @@ export function subscriptionOf(userId: string): Subscription | undefined {
       s.customerId,
       s.priceId,
       s.status,
-      s.currentPeriodEnd,
-      s.canceledAt,
       s.startedAt,
-      s.trialEnd,
-      s.quantity,
+      s.trialEndsAt,
+      s.currentPeriodEndsAt,
+      s.canceledAt,
       s.endedAt,
+      s.quantity,
       s.vendor,
       s.vendorId
     from billing.subscriptions s
     join billing.customers c on c.id = s.customerId
     where c.userId = ${userId}
     order by
-      (s.status in ('active', 'trialing', 'past_due')) desc,
+      (s.status in (${SubscriptionStatus.Active}, ${SubscriptionStatus.Trialing}, ${SubscriptionStatus.PastDue})) desc,
       s.id desc
     limit 1
   `.first();
@@ -618,17 +672,17 @@ function sameTime(a: Date | null, b: Date | null): boolean {
 
 /**
  * Adds a subscription or changes the one it names, and returns the row.
- * priceId, currentPeriodEnd, canceledAt, startedAt, trialEnd, quantity and
- * endedAt keep the value the row has when they are left out. On a new row
- * they are null, and quantity is 1. When the row is new, or its status,
- * price, quantity or dates changed, `onSubscriptionChanged` is called in
- * the same transaction.
+ * priceId, startedAt, trialEndsAt, currentPeriodEndsAt, canceledAt, endedAt
+ * and quantity keep the value the row has when they are left out. On a new
+ * row they are null, startedAt is now, and quantity is 1. When the row is
+ * new, or its status, price, quantity or dates changed,
+ * `onSubscriptionChanged` is called in the same transaction.
  *
  * @server
  */
 export async function upsertSubscription(input: SubscriptionInput): Promise<Subscription> {
-  const vendor = input.vendor ?? "";
-  const vendorId = input.vendorId ?? "";
+  const vendor = orNull(input.vendor);
+  const vendorId = orNull(input.vendorId);
   const quantity = input.quantity;
 
   if (quantity !== undefined && (!Number.isInteger(quantity) || quantity < 0)) {
@@ -636,8 +690,15 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
   }
 
   return await db.tx(async () => {
-    const existing = input.id ? findSubscription(input.id) : findSubscriptionByVendorId(vendor, vendorId);
+    let existing: Subscription | undefined;
     let saved: Subscription;
+
+    if (input.id) {
+      existing = findSubscription(input.id);
+    }
+    else if (vendor && vendorId) {
+      existing = findSubscriptionByVendorId(vendor, vendorId);
+    }
 
     if (existing) {
       saved = db.query<Subscription>`
@@ -646,14 +707,14 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
           customerId = ${input.customerId},
           priceId = ${input.priceId === undefined ? existing.priceId : input.priceId},
           status = ${input.status},
-          currentPeriodEnd = ${input.currentPeriodEnd === undefined ? existing.currentPeriodEnd : input.currentPeriodEnd},
+          startedAt = ${input.startedAt ?? existing.startedAt},
+          trialEndsAt = ${input.trialEndsAt === undefined ? existing.trialEndsAt : input.trialEndsAt},
+          currentPeriodEndsAt = ${input.currentPeriodEndsAt === undefined ? existing.currentPeriodEndsAt : input.currentPeriodEndsAt},
           canceledAt = ${input.canceledAt === undefined ? existing.canceledAt : input.canceledAt},
-          startedAt = ${input.startedAt === undefined ? existing.startedAt : input.startedAt},
-          trialEnd = ${input.trialEnd === undefined ? existing.trialEnd : input.trialEnd},
-          quantity = ${quantity ?? existing.quantity},
           endedAt = ${input.endedAt === undefined ? existing.endedAt : input.endedAt},
-          vendor = ${input.vendor ?? existing.vendor},
-          vendorId = ${input.vendorId ?? existing.vendorId}
+          quantity = ${quantity ?? existing.quantity},
+          vendor = ${vendor ?? existing.vendor},
+          vendorId = ${vendorId ?? existing.vendorId}
         where id = ${existing.id}
         returning ${SUBSCRIPTION}
       `.firstOrThrow();
@@ -664,24 +725,24 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
           customerId,
           priceId,
           status,
-          currentPeriodEnd,
-          canceledAt,
           startedAt,
-          trialEnd,
-          quantity,
+          trialEndsAt,
+          currentPeriodEndsAt,
+          canceledAt,
           endedAt,
+          quantity,
           vendor,
           vendorId
         ) values (
           ${input.customerId},
           ${input.priceId ?? null},
           ${input.status},
-          ${input.currentPeriodEnd ?? null},
+          ${input.startedAt ?? new Date()},
+          ${input.trialEndsAt ?? null},
+          ${input.currentPeriodEndsAt ?? null},
           ${input.canceledAt ?? null},
-          ${input.startedAt ?? null},
-          ${input.trialEnd ?? null},
-          ${quantity ?? 1},
           ${input.endedAt ?? null},
+          ${quantity ?? 1},
           ${vendor},
           ${vendorId}
         )
@@ -692,12 +753,12 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
     const changed = !existing
       || existing.status !== saved.status
       || existing.priceId !== saved.priceId
-      || !sameTime(existing.currentPeriodEnd, saved.currentPeriodEnd)
-      || !sameTime(existing.canceledAt, saved.canceledAt)
       || !sameTime(existing.startedAt, saved.startedAt)
-      || !sameTime(existing.trialEnd, saved.trialEnd)
-      || existing.quantity !== saved.quantity
-      || !sameTime(existing.endedAt, saved.endedAt);
+      || !sameTime(existing.trialEndsAt, saved.trialEndsAt)
+      || !sameTime(existing.currentPeriodEndsAt, saved.currentPeriodEndsAt)
+      || !sameTime(existing.canceledAt, saved.canceledAt)
+      || !sameTime(existing.endedAt, saved.endedAt)
+      || existing.quantity !== saved.quantity;
 
     const hook = billingHooks().onSubscriptionChanged;
 
@@ -722,22 +783,11 @@ export function listPayments(limit?: number): PaymentWithCustomer[] {
 
   return db.query<PaymentWithCustomer>`
     select
-      p.id,
-      p.customerId,
-      p.subscriptionId,
-      p.occurredAt,
-      p.grossCents,
-      p.feeCents,
-      p.taxCents,
-      p.netCents,
-      p.currency,
-      p.description,
-      p.vendor,
-      p.vendorId,
-      p.status,
+      ${PAYMENT},
       coalesce(c.email, '') as customerEmail,
       coalesce(c.name, '') as customerName
     from billing.payments p
+    ${REFUNDED}
     left join billing.customers c on c.id = p.customerId
     order by p.occurredAt desc, p.id desc
     ${most}
@@ -748,8 +798,9 @@ export function listPayments(limit?: number): PaymentWithCustomer[] {
 export function findPayment(id: string): Payment {
   return db.query<Payment>`
     select ${PAYMENT}
-    from billing.payments
-    where id = ${id}
+    from billing.payments p
+    ${REFUNDED}
+    where p.id = ${id}
   `.firstOrThrow(new NotFoundError("No payment has that id."));
 }
 
@@ -761,9 +812,10 @@ export function findPayment(id: string): Payment {
 export function findPaymentByVendorId(vendor: string, vendorId: string): Payment | undefined {
   return db.query<Payment>`
     select ${PAYMENT}
-    from billing.payments
-    where vendor = ${vendor}
-      and vendorId = ${vendorId}
+    from billing.payments p
+    ${REFUNDED}
+    where p.vendor = ${vendor}
+      and p.vendorId = ${vendorId}
   `.first();
 }
 
@@ -774,23 +826,30 @@ export function findPaymentByVendorId(vendor: string, vendorId: string): Payment
  * nothing changes and no hook is called.
  *
  * The vendor package calls this once per payment, when the fee is known,
- * so `onPaid` always has gross, fee and net.
+ * so `onPaid` always has gross, fee and net. Net is gross less fee, and the
+ * database works it out. A payment of a subscription is by the
+ * subscription's customer: a customerId that is left out is taken from the
+ * subscription, and one that names another customer is refused.
  *
  * @server
  */
 export async function recordPayment(input: PaymentInput): Promise<Recorded<Payment>> {
   const fee = input.feeCents ?? 0;
   const tax = input.taxCents ?? 0;
-  const net = input.netCents ?? input.grossCents - fee;
 
   checkVendor(input.vendor, input.vendorId);
   checkCents(input.grossCents, "A payment");
   checkCents(fee, "A fee");
   checkCents(tax, "A tax");
-  checkCents(net, "A net amount");
 
   return await db.tx(async () => {
-    const inserted = db.query<Payment>`
+    let customerId = input.customerId ?? null;
+
+    if (input.subscriptionId && !customerId) {
+      customerId = findSubscription(input.subscriptionId).customerId;
+    }
+
+    const added = db.query<{ id: string }>`
       insert into billing.payments (
         customerId,
         subscriptionId,
@@ -798,29 +857,27 @@ export async function recordPayment(input: PaymentInput): Promise<Recorded<Payme
         grossCents,
         feeCents,
         taxCents,
-        netCents,
         currency,
         description,
         vendor,
         vendorId
       ) values (
-        ${input.customerId ?? null},
+        ${customerId},
         ${input.subscriptionId ?? null},
         ${input.occurredAt ?? new Date()},
         ${input.grossCents},
         ${fee},
         ${tax},
-        ${net},
         ${input.currency ?? billingOptions().currency},
         ${input.description ?? ""},
         ${input.vendor},
         ${input.vendorId}
       )
       on conflict (vendor, vendorId) do nothing
-      returning ${PAYMENT}
+      returning id
     `.first();
 
-    if (!inserted) {
+    if (!added) {
       const seen = findPaymentByVendorId(input.vendor, input.vendorId);
 
       if (!seen) {
@@ -830,6 +887,7 @@ export async function recordPayment(input: PaymentInput): Promise<Recorded<Payme
       return { record: seen, isNew: false };
     }
 
+    const inserted = findPayment(added.id);
     const hook = billingHooks().onPaid;
 
     if (hook) {
@@ -884,9 +942,9 @@ export function findRefundByVendorId(vendor: string, vendorId: string): Refund |
 
 /**
  * Records a refund of a payment. The first time a vendor and vendorId are
- * seen, the refund is inserted, the payment's status becomes "refunded" or
- * "partially_refunded", and `onRefunded` is called with the refund and the
- * payment, all in one transaction. Seen again, nothing changes and no hook
+ * seen, the refund is inserted and `onRefunded` is called with the refund
+ * and the payment, both in one transaction. The payment it is given has
+ * the new refundedCents and state. Seen again, nothing changes and no hook
  * is called.
  *
  * @server
@@ -929,20 +987,7 @@ export async function recordRefund(input: RefundInput): Promise<Recorded<Refund>
       return { record: seen, isNew: false };
     }
 
-    const payment = db.query<Payment>`
-      update billing.payments
-      set status = case
-        when (
-          select sum(amountCents)
-          from billing.refunds
-          where paymentId = ${input.paymentId}
-        ) >= grossCents then 'refunded'
-        else 'partially_refunded'
-      end
-      where id = ${input.paymentId}
-      returning ${PAYMENT}
-    `.firstOrThrow();
-
+    const payment = findPayment(input.paymentId);
     const hook = billingHooks().onRefunded;
 
     if (hook) {
@@ -1009,17 +1054,17 @@ export async function recordPayout(input: PayoutInput): Promise<Recorded<Payout>
         arrivalOn,
         amountCents,
         currency,
+        status,
         vendor,
-        vendorId,
-        status
+        vendorId
       ) values (
         ${input.occurredAt ?? new Date()},
         ${input.arrivalOn ?? null}::date,
         ${input.amountCents},
         ${input.currency ?? billingOptions().currency},
+        ${input.status ?? PayoutStatus.Paid},
         ${input.vendor},
-        ${input.vendorId},
-        ${input.status ?? "paid"}
+        ${input.vendorId}
       )
       on conflict (vendor, vendorId) do nothing
       returning ${PAYOUT}
@@ -1048,14 +1093,15 @@ export async function recordPayout(input: PayoutInput): Promise<Recorded<Payout>
 /* Events */
 
 /**
- * Marks a vendor event, such as a webhook delivery, as handled. Returns
+ * Marks a vendor event, such as a webhook delivery, as handled. kind is the
+ * vendor's own name for the event, such as "charge.succeeded". Returns
  * true the first time an event is seen and false after that. A vendor
  * package calls it at the top of the `db.tx()` that handles the event, so
  * an event whose handling throws is not marked.
  *
  * @server
  */
-export function recordEvent(vendor: string, vendorId: string, kind: string = ""): boolean {
+export function recordEvent(vendor: string, vendorId: string, kind: string): boolean {
   checkVendor(vendor, vendorId);
 
   const inserted = db.query<{ id: string }>`
@@ -1106,34 +1152,47 @@ export async function startCheckout(priceId: string, buyer: Buyer, urls?: Checko
 /* Summaries */
 
 /**
- * Recurring revenue per month: the price times the quantity of each
- * subscription that is paying, with a yearly price counted as a twelfth.
- * A subscription is paying when its status is active or past_due and it
- * has not ended. One that is trialing pays nothing yet, so it adds nothing
- * to the revenue and is counted in `trials` instead. A subscription whose
- * endedAt has passed counts in neither.
+ * Recurring revenue per month: the sum of what each subscription adds, as
+ * `recurringCents` in ./models tells it. That function is the one
+ * definition of recurring revenue, so this figure and the figures of
+ * @elements/saas-metrics agree to the cent. A subscription is paying when
+ * its status is active or pastDue and it has not ended. One that is
+ * trialing pays nothing yet, so it adds nothing to the revenue and is
+ * counted in `trials` instead. A subscription whose endedAt has passed
+ * counts in neither.
  *
  * @server
  */
 export function monthlyRecurringRevenue(): RecurringRevenue {
-  const row = db.query<{ monthlyCents: number; subscriptions: number; trials: number }>`
+  const rows = db.query<RecurringTerms>`
     select
-      coalesce(sum(
-        case
-          when p.interval = 'year' then round(p.amountCents * s.quantity / 12.0)
-          else p.amountCents * s.quantity
-        end
-      ) filter (where s.status in ('active', 'past_due')), 0)::float8 as monthlyCents,
-      (count(s.id) filter (where s.status in ('active', 'past_due')))::int as subscriptions,
-      (count(s.id) filter (where s.status = 'trialing'))::int as trials
+      s.status,
+      p.amountCents,
+      p.interval,
+      s.quantity,
+      s.endedAt
     from billing.subscriptions s
     join billing.prices p on p.id = s.priceId
-    where s.status in ('active', 'trialing', 'past_due')
+    where s.status in (${SubscriptionStatus.Active}, ${SubscriptionStatus.Trialing}, ${SubscriptionStatus.PastDue})
       and (s.endedAt is null or s.endedAt > now())
       and p.interval is not null
-  `.firstOrThrow();
+  `.all();
 
-  return { ...row, currency: billingOptions().currency };
+  let monthlyCents = 0;
+  let subscriptions = 0;
+  let trials = 0;
+
+  for (const row of rows) {
+    if (isPaying(row.status)) {
+      monthlyCents += recurringCents(row);
+      subscriptions += 1;
+    }
+    else {
+      trials += 1;
+    }
+  }
+
+  return { monthlyCents, subscriptions, trials, currency: billingOptions().currency };
 }
 
 /**

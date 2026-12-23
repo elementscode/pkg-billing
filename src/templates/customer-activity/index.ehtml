@@ -3,23 +3,23 @@ import { Badge } from "@elements/ui/badge";
 import { Empty } from "@elements/ui/empty";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { day, money, statusLook, statusName } from "../../format";
-import { CustomerActivity } from "../../models";
+import { ActivityKind, CustomerActivity } from "../../models";
 
-/* A refund has no status of its own, so its badge says what it is. */
+/* A refund has no state of its own, so its badge says what it is. */
 function label(each: CustomerActivity): string {
-  if (each.kind === "refund") {
+  if (each.kind === ActivityKind.Refund || each.state === null) {
     return "Refund";
   }
 
-  return statusName(each.status);
+  return statusName(each.state);
 }
 
 function look(each: CustomerActivity): "success" | "warning" | "danger" | "neutral" {
-  if (each.kind === "refund") {
+  if (each.kind === ActivityKind.Refund || each.state === null) {
     return "neutral";
   }
 
-  return statusLook(each.status);
+  return statusLook(each.state);
 }
 
 /**
