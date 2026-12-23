@@ -236,6 +236,42 @@ create or replace trigger subscriptionsTouchUpdatedAt
   before update on billing.subscriptions
   for each row execute function billing.touchUpdatedAt();
 
+-- The history of a subscription: one row when it is added, and one each
+-- time its status, price, interval, currency or quantity changes. A row
+-- says what was true from occurredAt until the next row of the same
+-- subscription. This is history and not a derived value: the subscription's
+-- own row holds only what is true now, so what a subscription cost in a past
+-- month can be read from nowhere else. A row is never changed.
+create table if not exists billing.subscriptionChanges (
+  id uuid primary key default uuidGenerateV7(),
+  createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
+  subscriptionId uuid not null references billing.subscriptions (id) on delete cascade,
+
+  -- When the change took effect. For the first row it is the subscription's
+  -- startedAt.
+  occurredAt timestamptz not null default now(),
+  status billing.subscriptionStatus not null,
+
+  -- The price of one, each interval, as it was at occurredAt. History, not
+  -- a copy to keep in step: it stays as it was when the price row or the
+  -- subscription's priceId changes later. All three are null for a
+  -- subscription with no price.
+  amountCents bigint check (amountCents >= 0),
+  interval billing.priceInterval,
+  currency text check (currency = upper(currency) and length(currency) = 3),
+  quantity integer not null check (quantity >= 0)
+);
+
+create index if not exists subscriptionChangesSubscriptionId
+  on billing.subscriptionChanges (subscriptionId, occurredAt, id);
+
+create index if not exists subscriptionChangesOccurredAt on billing.subscriptionChanges (occurredAt);
+
+create or replace trigger subscriptionChangesTouchUpdatedAt
+  before update on billing.subscriptionChanges
+  for each row execute function billing.touchUpdatedAt();
+
 -- A row is a payment that went through. Whether it was refunded since is
 -- not stored: it is the sum of the payment's rows in billing.refunds.
 create table if not exists billing.payments (

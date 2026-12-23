@@ -1,4 +1,4 @@
-export { authorize, configure, BillingHooks, BillingOptions } from "./configure";
+export { authorize, billingOptions, configure, BillingHooks, BillingOptions } from "./configure";
 export * from "./models";
 export { addPrice, dollarsToCents, listCatalog, saveProduct, setPriceActive } from "./catalog";
 export {
@@ -26,6 +26,8 @@ export {
   listPrices,
   listProducts,
   listRefunds,
+  changePayoutStatus,
+  listSubscriptionChanges,
   listSubscriptions,
   monthlyRecurringRevenue,
   PAGE_SIZE,

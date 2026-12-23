@@ -238,6 +238,37 @@ export interface Subscription {
   vendorId: string | null;
 }
 
+/**
+ * One row of a subscription's history: what its status, price and quantity
+ * were from occurredAt until the next row of the same subscription. The
+ * first row is written when the subscription is added, with occurredAt at
+ * its startedAt. amountCents is the price of one, each interval, as it was
+ * then. amountCents, interval and currency are null for a subscription with
+ * no price. A row is never changed, so a past month is priced from what was
+ * true in that month and not from the subscription's row today.
+ */
+export interface SubscriptionChange {
+  id: string;
+  subscriptionId: string;
+  occurredAt: Date;
+  status: SubscriptionStatus;
+  amountCents: number | null;
+  interval: PriceInterval | null;
+  currency: string | null;
+  quantity: number;
+}
+
+/**
+ * Which rows of the history to list. subscriptionId keeps one
+ * subscription's rows. from and until keep the rows whose occurredAt is at
+ * or after from and before until.
+ */
+export interface SubscriptionChangeFilter {
+  subscriptionId?: string;
+  from?: Date;
+  until?: Date;
+}
+
 /** A subscription with its customer, product and price, for a list. */
 export interface SubscriptionWithDetails extends Subscription {
   customerEmail: string;
@@ -400,13 +431,16 @@ export interface CustomerInput {
 /**
  * A subscription to add or change, found by id or by vendor and vendorId.
  * An optional field that is left out keeps the value the row has. On a new
- * row it is null, startedAt is now, and quantity is 1.
+ * row it is null, startedAt is now, and quantity is 1. changedAt is when a
+ * change of status, price or quantity took effect, for the subscription's
+ * history: left out, it is now, and for a new subscription its startedAt.
  */
 export interface SubscriptionInput {
   id?: string;
   customerId: string;
   priceId?: string | null;
   status: SubscriptionStatus;
+  changedAt?: Date;
   startedAt?: Date;
   trialEndsAt?: Date | null;
   currentPeriodEndsAt?: Date | null;
@@ -445,6 +479,15 @@ export interface RefundInput {
   occurredAt?: Date;
   amountCents: number;
   feeRefundedCents?: number;
+}
+
+/**
+ * A change of a recorded payout's status, as onPayoutChanged is given it:
+ * the payout as it is now, and the status it had before.
+ */
+export interface PayoutChange {
+  payout: Payout;
+  previousStatus: PayoutStatus;
 }
 
 /** A payout to the bank, to record once. arrivalOn is "2026-12-14". */

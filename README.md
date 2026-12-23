@@ -19,6 +19,7 @@ migration in `src/migrations/` when the app installs the package.
 | `billing.prices` | `productId`, `amountCents`, `currency`, `interval` (`billing.priceInterval`, null for a price paid once), `active`, `vendor`, `vendorId`. |
 | `billing.customers` | `email`, `name`, `userId` (`uuid`), `vendor`, `vendorId`. |
 | `billing.subscriptions` | `customerId`, `priceId`, `status` (`billing.subscriptionStatus`), `startedAt`, `trialEndsAt`, `currentPeriodEndsAt`, `canceledAt`, `endedAt`, `quantity`, `vendor`, `vendorId`. |
+| `billing.subscriptionChanges` | The history of each subscription. One row when a subscription is added and one each time its status, price, interval, currency or quantity changes: `subscriptionId`, `occurredAt`, `status` (`billing.subscriptionStatus`), `amountCents`, `interval` (`billing.priceInterval`), `currency`, `quantity`. Billing never changes a row after it is written. `amountCents`, `interval` and `currency` are the price as it was at `occurredAt`, and null for a subscription with no price. This is history and not a derived value: the subscription's own row holds only what is true now. The rows of a subscription are deleted with the subscription. |
 | `billing.payments` | `customerId`, `subscriptionId`, `occurredAt`, `grossCents`, `feeCents`, `taxCents`, `netCents` (generated: `grossCents - feeCents`), `currency`, `description`, `vendor`, `vendorId`. |
 | `billing.refunds` | `paymentId`, `occurredAt`, `amountCents`, `feeRefundedCents`, `vendor`, `vendorId`. |
 | `billing.payouts` | `occurredAt`, `arrivalOn`, `amountCents`, `currency`, `status` (`billing.payoutStatus`), `vendor`, `vendorId`. |
@@ -180,6 +181,7 @@ interface BillingHooks {
   onPaid?: (payment: Payment) => void | Promise<void>;
   onRefunded?: (refund: Refund, payment: Payment) => void | Promise<void>;
   onPayout?: (payout: Payout) => void | Promise<void>;
+  onPayoutChanged?: (change: PayoutChange) => void | Promise<void>; // { payout, previousStatus }
   onSubscriptionChanged?: (subscription: Subscription) => void | Promise<void>;
   onPlanChanged?: (change: PlanChange) => unknown;
   onProductSaved?: (product: Product) => unknown;
@@ -282,6 +284,9 @@ a promise, so write `await` in front of each call.
 | `startCheckout(priceId, buyer, urls?)` | Makes the buyer a customer and returns the URL from the `checkout` hook. |
 | `currentPlan(userId)` | The plan of the user with that id: their running subscription with its product and price, as a `Plan`, or null. A subscription is running when its status is `trialing`, `active` or `pastDue` and `endedAt` is null or in the future. When a user has two, the one that started last is the plan. |
 | `customerFor(userId)` | The customer whose `userId` is that user's id, or null. |
+| `listSubscriptionChanges(filter?)` | The rows of `billing.subscriptionChanges`, the oldest first, as `SubscriptionChange` rows: `subscriptionId`, `occurredAt`, `status`, `amountCents`, `interval`, `currency`, `quantity`. The filter's `subscriptionId` keeps one subscription, and `from` and `until` keep the rows at or after `from` and before `until`. A subscription's status, price and quantity at a moment are its last row at or before that moment. `upsertSubscription` writes the rows, in its own transaction: one for a new subscription at its `startedAt`, and one when the status, price or quantity differs from the last row, at the input's `changedAt` or now. |
+| `changePayoutStatus(id, status)` | Changes the status of a recorded payout and returns the payout. When the status differs from the stored one, it calls `onPayoutChanged` with `{ payout, previousStatus }` in the same transaction, so an app reverses what it posted for a payout that failed, and a hook that throws leaves the status as it was. Throws a `NotFoundError` when no payout has the id. |
+| `billingOptions()` | The options `configure` was given, with their defaults: `path` and `currency`. |
 | `listPlans()` | The plans a pricing page offers, as `PlanForSale` rows: every active price that has an interval and whose product is active, with the product's name, description and features, the lowest amount first. |
 | `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, trials, currency }`. `monthlyCents` is the sum of `recurringCents` over the subscriptions, and `subscriptions` counts the subscriptions that are paying: status `active` or `pastDue`, and `endedAt` null or in the future. A `trialing` subscription pays nothing yet, so it is in neither figure and is counted in `trials`. A `canceled` or ended subscription is in none of the three. Only subscriptions whose price is in the `currency` option are counted. |
 | `paymentsByMonth(months?, until?)` | One row per month, oldest first: `month`, `payments`, `grossCents`, `feeCents`, `netCents`, `refundedCents`. |

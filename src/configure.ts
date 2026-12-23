@@ -4,6 +4,7 @@ import {
   CheckoutRequest,
   Payment,
   Payout,
+  PayoutChange,
   PlanChange,
   Price,
   Product,
@@ -37,6 +38,14 @@ export interface BillingHooks {
 
   /** A payout to the bank was recorded for the first time. */
   onPayout?: (payout: Payout) => void | Promise<void>;
+
+  /**
+   * The status of a recorded payout changed, such as a payout in transit
+   * that the bank refused. It is given the payout as it is now and the
+   * status it had. This is where an app reverses what it posted for a
+   * payout that failed.
+   */
+  onPayoutChanged?: (change: PayoutChange) => void | Promise<void>;
 
   /** A subscription was added, or its status, price or dates changed. */
   onSubscriptionChanged?: (subscription: Subscription) => void | Promise<void>;
@@ -155,7 +164,7 @@ export function authorize(action: BillingAction): void {
   }
 
   if (settle(hooks.authorize(action)) !== true) {
-    throw new ForbiddenError("@elements/billing: the authorize function passed to billing.configure() did not return true.");
+    throw new ForbiddenError();
   }
 }
 

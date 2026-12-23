@@ -36,6 +36,8 @@ import {
   Refund,
   RefundInput,
   Subscription,
+  SubscriptionChange,
+  SubscriptionChangeFilter,
   SubscriptionFilter,
   SubscriptionInput,
   SubscriptionPage,
@@ -1047,8 +1049,122 @@ export function listPlans(): PlanForSale[] {
   `.all();
 }
 
+/* What a row of a subscription's history records. */
+interface SubscriptionTerms {
+  status: SubscriptionStatus;
+  amountCents: number | null;
+  interval: string | null;
+  currency: string | null;
+  quantity: number;
+}
+
+function sameTerms(a: SubscriptionTerms, b: SubscriptionTerms): boolean {
+  return a.status === b.status
+    && a.amountCents === b.amountCents
+    && a.interval === b.interval
+    && a.currency === b.currency
+    && a.quantity === b.quantity;
+}
+
+/*
+ * Adds a row to the subscription's history when its status, price,
+ * interval, currency or quantity differs from the last row, and when it has
+ * no row yet. `at` is when the change took effect. It is called inside the
+ * transaction that writes the subscription, so the subscription and its
+ * history commit together.
+ */
+function recordSubscriptionChange(subscriptionId: string, at: Date): void {
+  const now = db.query<SubscriptionTerms>`
+    select
+      s.status,
+      p.amountCents::float8 as amountCents,
+      p.interval,
+      p.currency,
+      s.quantity
+    from billing.subscriptions s
+    left join billing.prices p on p.id = s.priceId
+    where s.id = ${subscriptionId}
+  `.firstOrThrow();
+
+  const last = db.query<SubscriptionTerms>`
+    select
+      status,
+      amountCents::float8 as amountCents,
+      interval,
+      currency,
+      quantity
+    from billing.subscriptionChanges
+    where subscriptionId = ${subscriptionId}
+    order by
+      occurredAt desc,
+      id desc
+    limit 1
+  `.first();
+
+  if (last && sameTerms(last, now)) {
+    return;
+  }
+
+  db.query`
+    insert into billing.subscriptionChanges (
+      subscriptionId,
+      occurredAt,
+      status,
+      amountCents,
+      interval,
+      currency,
+      quantity
+    ) values (
+      ${subscriptionId},
+      ${at},
+      ${now.status}::billing.subscriptionStatus,
+      ${now.amountCents},
+      ${now.interval}::billing.priceInterval,
+      ${now.currency},
+      ${now.quantity}
+    )
+  `;
+}
+
+/**
+ * The history of subscriptions, the oldest change first: a row for each
+ * subscription when it was added and a row each time its status, price,
+ * interval, currency or quantity changed. A subscription's terms at a
+ * moment are its last row at or before that moment. With a subscriptionId,
+ * the rows of that subscription. `from` and `until` keep the rows whose
+ * occurredAt is at or after `from` and before `until`.
+ *
+ * @server
+ */
+export function listSubscriptionChanges(filter: SubscriptionChangeFilter = {}): SubscriptionChange[] {
+  const subscriptionId = filter.subscriptionId ?? null;
+  const from = filter.from ?? null;
+  const until = filter.until ?? null;
+
+  return db.query<SubscriptionChange>`
+    select
+      id,
+      subscriptionId,
+      occurredAt,
+      status,
+      amountCents::float8 as amountCents,
+      interval,
+      currency,
+      quantity
+    from billing.subscriptionChanges
+    where (${subscriptionId}::uuid is null or subscriptionId = ${subscriptionId}::uuid)
+      and (${from}::timestamptz is null or occurredAt >= ${from}::timestamptz)
+      and (${until}::timestamptz is null or occurredAt < ${until}::timestamptz)
+    order by
+      occurredAt,
+      id
+  `.all();
+}
+
 /**
  * Adds a subscription or changes the one it names, and returns the row.
+ * A row is added to the subscription's history when it is new or its
+ * status, price or quantity changed (see listSubscriptionChanges).
  * priceId, startedAt, trialEndsAt, currentPeriodEndsAt, canceledAt, endedAt
  * and quantity keep the value the row has when they are left out. On a new
  * row they are null, startedAt is now, and quantity is 1. When the row is
@@ -1131,6 +1247,8 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
         returning ${SUBSCRIPTION}
       `.firstOrThrow();
     }
+
+    recordSubscriptionChange(saved.id, input.changedAt ?? (existing ? new Date() : saved.startedAt));
 
     const changed = !existing
       || existing.status !== saved.status
@@ -1538,6 +1656,48 @@ export async function recordPayout(input: PayoutInput): Promise<Recorded<Payout>
     }
 
     return { record: inserted, isNew: true };
+  });
+}
+
+/**
+ * Changes the status of a recorded payout and returns the payout, such as a
+ * payout in transit that the bank then refuses. When the status differs
+ * from the one stored, `onPayoutChanged` is called in the same transaction
+ * with the payout as it is now and the status it had, so an app can reverse
+ * what it posted for the payout, and a hook that throws leaves the status as
+ * it was. A status equal to the one stored changes nothing and calls no
+ * hook. Throws a NotFoundError when no payout has the id.
+ *
+ * @server
+ */
+export async function changePayoutStatus(id: string, status: PayoutStatus): Promise<Payout> {
+  return await db.tx(async () => {
+    // The row is locked, so two changes of one payout happen one after the other.
+    const stored = db.query<Payout>`
+      select ${PAYOUT}
+      from billing.payouts
+      where id = ${id}
+      for update
+    `.firstOrThrow(new NotFoundError("No payout has that id."));
+
+    if (stored.status === status) {
+      return stored;
+    }
+
+    const payout = db.query<Payout>`
+      update billing.payouts
+      set status = ${status}::billing.payoutStatus
+      where id = ${id}
+      returning ${PAYOUT}
+    `.firstOrThrow();
+
+    const hook = billingHooks().onPayoutChanged;
+
+    if (hook) {
+      await hook({ payout, previousStatus: stored.status });
+    }
+
+    return payout;
   });
 }
 
