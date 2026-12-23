@@ -289,8 +289,9 @@ test("products and prices", () => {
     equal(page.includes("$20.00 once"), true);
     equal(page.includes("Archived"), true);
     equal(page.includes("Restore"), true);
-    equal(page.includes("Add a product"), true);
+    equal(page.includes("Add product"), true);
     equal(page.includes("Add price"), true);
+    equal(page.includes("Change"), true);
     equal(page.includes("Open in Testpay"), true);
     equal(page.includes("https://pay.example.com/products/prod_9"), true);
     equal(page.includes("https://pay.example.com/prices/price_9"), true);

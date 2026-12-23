@@ -7,16 +7,15 @@
     color: var(--ink-soft);
   }
 
-  /* The amount, the interval and the button of a new price on one line. */
-  .billing-product-card-form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    gap: var(--space-4);
+  /* A price keeps its amount, its state and its Archive button on one line
+     at phone width. With a link to the vendor the actions take a line of
+     their own. */
+  .billing-product-card-price {
+    --item-content-min: 7rem;
   }
 
   .billing-product-card-error {
-    margin: var(--space-3) 0 0;
+    margin: 0;
     color: var(--danger-ink);
   }
 }

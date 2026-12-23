@@ -1,19 +1,24 @@
 import "./style.css";
 import type { ProductsData } from "./index";
 import { Button } from "@elements/ui/button";
-import { Card, CardContent } from "@elements/ui/card";
+import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
 import { Empty } from "@elements/ui/empty";
-import { Field } from "@elements/ui/field";
+import { Field, FieldDescription } from "@elements/ui/field";
 import { Input } from "@elements/ui/input";
 import { Label } from "@elements/ui/label";
+import { NativeSelect } from "@elements/ui/native-select";
 import { Switch } from "@elements/ui/switch";
 import { Textarea } from "@elements/ui/textarea";
-import { saveProduct } from "../../catalog";
-import { CatalogProduct } from "../../models";
+import { addPrice, saveProduct } from "../../catalog";
+import { CatalogProduct, PriceInterval } from "../../models";
 import { ProductCard } from "../../templates/product-card";
 
-/** The product being added, or with an id, the product being changed. */
+/**
+ * The product being added, or with an id, the product being changed. open
+ * is whether the dialog that holds the form is showing.
+ */
 interface ProductForm {
+  open: boolean;
   id: string;
   name: string;
   description: string;
@@ -25,6 +30,7 @@ interface ProductForm {
 
 function blankForm(): ProductForm {
   return {
+    open: false,
     id: "",
     name: "",
     description: "",
@@ -34,6 +40,39 @@ function blankForm(): ProductForm {
     error: "",
   };
 }
+
+/**
+ * The price being added to a product. open is whether the dialog that holds
+ * the form is showing. productName is shown under the dialog's title.
+ * interval is "" for a price paid once.
+ */
+interface PriceForm {
+  open: boolean;
+  productId: string;
+  productName: string;
+  amount: string;
+  interval: string;
+  saving: boolean;
+  error: string;
+}
+
+function blankPrice(): PriceForm {
+  return {
+    open: false,
+    productId: "",
+    productName: "",
+    amount: "",
+    interval: PriceInterval.Month,
+    saving: false,
+    error: "",
+  };
+}
+
+const INTERVALS = [
+  { value: PriceInterval.Month, label: "Each month" },
+  { value: PriceInterval.Year, label: "Each year" },
+  { value: "", label: "Once" },
+];
 
 function formTitle(form: ProductForm): string {
   if (form.id !== "") {
@@ -51,18 +90,22 @@ function saveLabel(form: ProductForm): string {
   return "Add product";
 }
 
-/* Fills the form with a product. The features are one to a line. */
+/* Opens the dialog with an empty form, to add a product. */
+function startAdd(form: ProductForm): void {
+  Object.assign(form, blankForm());
+  form.open = true;
+}
+
+/* Opens the dialog with a product in the form. The features are one to a line. */
 function edit(form: ProductForm, product: CatalogProduct): void {
   form.id = product.id;
   form.name = product.name;
   form.description = product.description ?? "";
   form.features = product.features.join("\n");
   form.active = product.active;
+  form.saving = false;
   form.error = "";
-}
-
-function clear(form: ProductForm): void {
-  Object.assign(form, blankForm());
+  form.open = true;
 }
 
 /* Puts a saved product in the list: in place of the one it changed, or in
@@ -94,7 +137,10 @@ function save(products: CatalogProduct[], form: ProductForm): void {
     });
 
     put(products, saved);
-    clear(form);
+
+    /* The fields keep what was saved while the dialog closes, so its title
+       and button do not change on the way out. */
+    form.open = false;
   } catch (e) {
     form.error = (e as Error).message;
   }
@@ -102,61 +148,121 @@ function save(products: CatalogProduct[], form: ProductForm): void {
   form.saving = false;
 }
 
+/* Opens the dialog that adds a price, for a product. */
+function startPrice(price: PriceForm, product: CatalogProduct): void {
+  Object.assign(price, blankPrice());
+  price.productId = product.id;
+  price.productName = product.name;
+  price.open = true;
+}
+
+function savePrice(products: CatalogProduct[], price: PriceForm): void {
+  price.saving = true;
+  price.error = "";
+
+  try {
+    const saved = addPrice({
+      productId: price.productId,
+      amount: price.amount,
+      interval: price.interval === "" ? null : price.interval as PriceInterval,
+    });
+
+    put(products, saved);
+    price.open = false;
+  } catch (e) {
+    price.error = (e as Error).message;
+  }
+
+  price.saving = false;
+}
+
 /**
- * The whole content of billing's products page: a form that adds a product
- * or changes one, and every product with its description, features and
- * prices. data is what the page's load function returns.
+ * The whole content of billing's products page: every product with its
+ * description, features and prices, and a button in the header that opens a
+ * dialog to add a product. A product's Change button opens the same dialog
+ * with the product in it, and its Add price button opens a dialog with the
+ * form for a price. data is what the page's load function returns.
  */
 <Products (
   data: ProductsData,
   private form: ProductForm = blankForm(),
+  private price: PriceForm = blankPrice(),
 )>
   <div class="billing-products stack is-xl">
     <header class="stack is-xs">
       <p class="eyebrow">Billing</p>
-      <h1>Products</h1>
+      <div class="cluster justify-between">
+        <h1>Products</h1>
+        <Button e:if={data.canManage} variant="primary" class="billing-products-add" onclick={() => startAdd(form)}>
+          Add product
+        </Button>
+      </div>
       <p class="lede">
         What the business sells, and each price. Add a product, then add its prices.
         The amount of a price is never changed: archive the price and add another.
       </p>
     </header>
 
-    <Card e:if={data.canManage} title={formTitle(form)}>
-      <CardContent>
-        <form class="billing-products-form" onsubmit={() => save(data.products, form)}>
+    <Empty e:if={data.products.length === 0} variant="outline" class="flex-none"
+           title="No products yet." description="Add a product above, or import them from the payment vendor." />
+
+    <ProductCard e:for={product of data.products} {product} canManage={data.canManage}
+                 onEdit={(chosen: CatalogProduct) => edit(form, chosen)}
+                 onAddPrice={(chosen: CatalogProduct) => startPrice(price, chosen)}
+                 onChange={(saved: CatalogProduct) => put(data.products, saved)} />
+
+    <Dialog e:if={data.canManage} open={form.open} title={formTitle(form)}
+            triggers=".billing-products-add, .billing-product-card-change">
+      <form class="billing-products-form" onsubmit={() => save(data.products, form)}>
+        <div class="billing-products-fields">
           <Field label="Name">
             <Input name="name" value={form.name} placeholder="Team" required />
           </Field>
 
-          <Field label="Description" description="One sentence a pricing page shows under the name.">
+          <Field label="Description">
+            <FieldDescription>One sentence a pricing page shows under the name.</FieldDescription>
             <Textarea name="description" value={form.description} rows={2} />
           </Field>
 
-          <Field label="Features" description="One to a line. A pricing page shows them as a list.">
+          <Field label="Features">
+            <FieldDescription>One to a line. A pricing page shows them as a list.</FieldDescription>
             <Textarea name="features" value={form.features} rows={4} />
           </Field>
 
           <Label e:if={form.id !== ""}>
             <Switch checked={form.active} /> Active. An archived product is not offered for sale.
           </Label>
-
-          <div class="cluster is-sm">
-            <Button type="submit" variant="primary" loading={form.saving}>{saveLabel(form)}</Button>
-            <Button e:if={form.id !== ""} type="button" variant="outline" onclick={() => clear(form)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
+        </div>
 
         <p e:if={form.error !== ""} class="billing-products-error" role="alert">{form.error}</p>
-      </CardContent>
-    </Card>
 
-    <Empty e:if={data.products.length === 0} variant="outline" class="flex-none"
-           title="No products yet." description="Add a product above, or import them from the payment vendor." />
+        <DialogFooter>
+          <DialogClose><Button variant="outline">Cancel</Button></DialogClose>
+          <Button type="submit" variant="primary" loading={form.saving}>{saveLabel(form)}</Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
 
-    <ProductCard e:for={product of data.products} {product} canManage={data.canManage}
-                 onEdit={(chosen: CatalogProduct) => edit(form, chosen)}
-                 onChange={(saved: CatalogProduct) => put(data.products, saved)} />
+    <Dialog e:if={data.canManage} open={price.open} title="Add price" description={price.productName} size="sm"
+            triggers=".billing-product-card-add-price">
+      <form class="billing-products-form" onsubmit={() => savePrice(data.products, price)}>
+        <div class="billing-products-fields">
+          <Field label="Price in dollars">
+            <Input name="amount" value={price.amount} placeholder="50.00" inputmode="decimal" required />
+          </Field>
+
+          <Field label="Charged">
+            <NativeSelect name="interval" value={price.interval} options={INTERVALS} />
+          </Field>
+        </div>
+
+        <p e:if={price.error !== ""} class="billing-products-error" role="alert">{price.error}</p>
+
+        <DialogFooter>
+          <DialogClose><Button variant="outline">Cancel</Button></DialogClose>
+          <Button type="submit" variant="primary" loading={price.saving}>Add price</Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
   </div>
 </Products>

@@ -1,15 +1,23 @@
 /* Rules go in the templates layer, so an app's overrides layer restyles
    them without editing the package. Only @elements/ui tokens are used. */
 @layer templates {
-  /* The fields of a product one under another, no wider than a form. */
+  /* The fields and the buttons of a dialog's form, spaced like the dialog's
+     own parts. */
   .billing-products-form {
     display: grid;
-    gap: var(--space-4);
-    max-width: 40rem;
+    gap: var(--dialog-gap);
+  }
+
+  /* The fields one under another. Each field keeps a line under its control
+     for its error, so the space under every control is the same and a
+     message never moves the fields. */
+  .billing-products-fields {
+    display: grid;
+    gap: var(--space-2);
   }
 
   .billing-products-error {
-    margin: var(--space-3) 0 0;
+    margin: 0;
     color: var(--danger-ink);
   }
 }

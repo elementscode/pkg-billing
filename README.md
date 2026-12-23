@@ -299,12 +299,14 @@ the net amount, and a journal entry posted from `onPaid` has all three.
 The `products` page is where a person adds what the business sells. An app
 routes the page at `<path>/products`.
 
-1. Fill in the form at the top of the page: a name, one sentence of
-   description, and the features, one to a line. Press "Add product".
-2. The product appears in the list under the form. In the product's card, type
-   a price in dollars, choose "Each month", "Each year" or "Once", and press
-   "Add price". Billing stores the amount in cents. A product can have several
-   prices, such as a monthly price and a yearly price.
+1. Press "Add product" in the page's header. In the dialog, fill in a name,
+   one sentence of description, and the features, one to a line. Press
+   "Add product".
+2. The product appears in the list. In the product's card, press "Add price".
+   In the dialog, type a price in dollars, choose "Each month", "Each year" or
+   "Once", and press "Add price". Billing stores the amount in cents. A
+   product can have several prices, such as a monthly price and a yearly
+   price.
 3. `listPlans()` now returns the product's recurring prices, so the app's
    pricing page shows them.
 
