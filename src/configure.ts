@@ -68,10 +68,10 @@ export interface BillingHooks {
    * does not have the product. The products page links to it. A vendor
    * package supplies it, such as `productUrl` from @elements/billing-stripe.
    */
-  productUrl?: (product: Product) => string | null;
+  productUrl?: (product: Product) => string | null | Promise<string | null>;
 
   /** The address of a price's page at the vendor, or null. */
-  priceUrl?: (price: Price) => string | null;
+  priceUrl?: (price: Price) => string | null | Promise<string | null>;
 
   /**
    * Decides whether the current session may take an action in billing. It

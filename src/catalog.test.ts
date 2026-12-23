@@ -205,6 +205,44 @@ test("products and prices", () => {
     equal(listCatalog()[0].prices[0].url, "https://pay.example.com/prices/price_1");
   });
 
+  test("productUrl and priceUrl hooks that answer after a wait give the link, not a promise", async () => {
+    configure({}, {
+      authorize: () => true,
+
+      // A vendor package that reads its own table for the link is async.
+      productUrl: async (product) => {
+        await Promise.resolve();
+
+        return `https://pay.example.com/products/${product.name}`;
+      },
+
+      priceUrl: async (price) => {
+        await Promise.resolve();
+
+        return `https://pay.example.com/prices/${price.amountCents}`;
+      },
+    });
+
+    const product = saveProduct(TEAM);
+
+    equal(product.url, "https://pay.example.com/products/Team");
+
+    addPrice({ productId: product.id, amount: "50", interval: PriceInterval.Month });
+
+    const withPrices = addPrice({ productId: product.id, amount: "480", interval: PriceInterval.Year });
+
+    equal(withPrices.prices.map((price) => price.url), [
+      "https://pay.example.com/prices/5000",
+      "https://pay.example.com/prices/48000",
+    ]);
+
+    const catalog = listCatalog();
+
+    equal(catalog[0].url, "https://pay.example.com/products/Team");
+    equal(catalog[0].prices[1].url, "https://pay.example.com/prices/48000");
+    equal(loadProducts(REQ, RES).products[0].prices[0].url, "https://pay.example.com/prices/5000");
+  });
+
   test("the error of a save hook that throws reaches the caller", async () => {
     configure({}, {
       authorize: () => true,

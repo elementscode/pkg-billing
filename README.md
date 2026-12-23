@@ -184,8 +184,8 @@ interface BillingHooks {
   onPlanChanged?: (change: PlanChange) => unknown;
   onProductSaved?: (product: Product) => unknown;
   onPriceSaved?: (price: Price) => unknown;
-  productUrl?: (product: Product) => string | null;
-  priceUrl?: (price: Price) => string | null;
+  productUrl?: (product: Product) => string | null | Promise<string | null>;
+  priceUrl?: (price: Price) => string | null | Promise<string | null>;
   authorize?: (action: BillingAction) => boolean | Promise<boolean>;
   checkout?: (request: CheckoutRequest) => Promise<string>;
 }

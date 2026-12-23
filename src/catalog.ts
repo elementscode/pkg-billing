@@ -1,5 +1,5 @@
 import { ValidationError, db } from "@elements/app";
-import { authorize, billingHooks, reportPriceSaved, reportProductSaved } from "./configure";
+import { authorize, billingHooks, reportPriceSaved, reportProductSaved, settle } from "./configure";
 import {
   BillingAction,
   CatalogPrice,
@@ -47,20 +47,27 @@ export function dollarsToCents(amount: string): number {
   return cents;
 }
 
+/* The price with its link to the vendor. The app's priceUrl hook is waited
+   for, because a hook that queries the database is async. */
 function withUrl(price: Price): CatalogPrice {
   const priceUrl = billingHooks().priceUrl;
 
-  return { ...price, url: priceUrl ? priceUrl(price) : null };
+  return { ...price, url: priceUrl ? settle(priceUrl(price)) : null };
 }
 
+/* The product with its link to the vendor and its prices with theirs. Each
+   hook call is waited for before the next, so the prices are a loop and not
+   a map. */
 function withPrices(product: Product, prices: Price[]): CatalogProduct {
   const productUrl = billingHooks().productUrl;
+  const url = productUrl ? settle(productUrl(product)) : null;
+  const linked: CatalogPrice[] = [];
 
-  return {
-    ...product,
-    url: productUrl ? productUrl(product) : null,
-    prices: prices.map(withUrl),
-  };
+  for (const price of prices) {
+    linked.push(withUrl(price));
+  }
+
+  return { ...product, url, prices: linked };
 }
 
 /**
@@ -71,10 +78,13 @@ function withPrices(product: Product, prices: Price[]): CatalogProduct {
  */
 export function listCatalog(): CatalogProduct[] {
   const prices = listPrices();
+  const catalog: CatalogProduct[] = [];
 
-  return listProducts().map((product) => {
-    return withPrices(product, prices.filter((price) => price.productId === product.id));
-  });
+  for (const product of listProducts()) {
+    catalog.push(withPrices(product, prices.filter((price) => price.productId === product.id)));
+  }
+
+  return catalog;
 }
 
 /* One product as the products page shows it. */
