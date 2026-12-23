@@ -1,0 +1,22 @@
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  .billing-product-card-features {
+    margin: 0;
+    padding-inline-start: var(--space-5);
+    color: var(--ink-soft);
+  }
+
+  /* The amount, the interval and the button of a new price on one line. */
+  .billing-product-card-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-4);
+  }
+
+  .billing-product-card-error {
+    margin: var(--space-3) 0 0;
+    color: var(--danger-ink);
+  }
+}

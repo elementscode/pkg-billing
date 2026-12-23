@@ -1,0 +1,15 @@
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  /* The fields of a product one under another, no wider than a form. */
+  .billing-products-form {
+    display: grid;
+    gap: var(--space-4);
+    max-width: 40rem;
+  }
+
+  .billing-products-error {
+    margin: var(--space-3) 0 0;
+    color: var(--danger-ink);
+  }
+}

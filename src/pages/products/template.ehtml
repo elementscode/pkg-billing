@@ -1,20 +1,162 @@
+import "./style.css";
 import type { ProductsData } from "./index";
-import { ProductList } from "../../templates/product-list";
+import { Button } from "@elements/ui/button";
+import { Card, CardContent } from "@elements/ui/card";
+import { Empty } from "@elements/ui/empty";
+import { Field } from "@elements/ui/field";
+import { Input } from "@elements/ui/input";
+import { Label } from "@elements/ui/label";
+import { Switch } from "@elements/ui/switch";
+import { Textarea } from "@elements/ui/textarea";
+import { saveProduct } from "../../catalog";
+import { CatalogProduct } from "../../models";
+import { ProductCard } from "../../templates/product-card";
+
+/** The product being added, or with an id, the product being changed. */
+interface ProductForm {
+  id: string;
+  name: string;
+  description: string;
+  features: string;
+  active: boolean;
+  saving: boolean;
+  error: string;
+}
+
+function blankForm(): ProductForm {
+  return {
+    id: "",
+    name: "",
+    description: "",
+    features: "",
+    active: true,
+    saving: false,
+    error: "",
+  };
+}
+
+function formTitle(form: ProductForm): string {
+  if (form.id !== "") {
+    return "Change a product";
+  }
+
+  return "Add a product";
+}
+
+function saveLabel(form: ProductForm): string {
+  if (form.id !== "") {
+    return "Save";
+  }
+
+  return "Add product";
+}
+
+/* Fills the form with a product. The features are one to a line. */
+function edit(form: ProductForm, product: CatalogProduct): void {
+  form.id = product.id;
+  form.name = product.name;
+  form.description = product.description ?? "";
+  form.features = product.features.join("\n");
+  form.active = product.active;
+  form.error = "";
+}
+
+function clear(form: ProductForm): void {
+  Object.assign(form, blankForm());
+}
+
+/* Puts a saved product in the list: in place of the one it changed, or in
+   the order of its name when it is new. */
+function put(products: CatalogProduct[], saved: CatalogProduct): void {
+  const at = products.findIndex((product) => product.id === saved.id);
+
+  if (at !== -1) {
+    products.splice(at, 1, saved);
+
+    return;
+  }
+
+  products.push(saved);
+  products.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function save(products: CatalogProduct[], form: ProductForm): void {
+  form.saving = true;
+  form.error = "";
+
+  try {
+    const saved = saveProduct({
+      id: form.id === "" ? undefined : form.id,
+      name: form.name,
+      description: form.description,
+      features: form.features.split("\n"),
+      active: form.active,
+    });
+
+    put(products, saved);
+    clear(form);
+  } catch (e) {
+    form.error = (e as Error).message;
+  }
+
+  form.saving = false;
+}
 
 /**
- * The whole content of billing's products page. data is what the page's load
- * function returns.
+ * The whole content of billing's products page: a form that adds a product
+ * or changes one, and every product with its description, features and
+ * prices. data is what the page's load function returns.
  */
 <Products (
   data: ProductsData,
+  private form: ProductForm = blankForm(),
 )>
   <div class="billing-products stack is-xl">
     <header class="stack is-xs">
       <p class="eyebrow">Billing</p>
       <h1>Products</h1>
-      <p class="lede">What the business sells, and each price.</p>
+      <p class="lede">
+        What the business sells, and each price. Add a product, then add its prices.
+        The amount of a price is never changed: archive the price and add another.
+      </p>
     </header>
 
-    <ProductList products={data.products} prices={data.prices} path={data.path} />
+    <Card e:if={data.canManage} title={formTitle(form)}>
+      <CardContent>
+        <form class="billing-products-form" onsubmit={() => save(data.products, form)}>
+          <Field label="Name">
+            <Input name="name" value={form.name} placeholder="Team" required />
+          </Field>
+
+          <Field label="Description" description="One sentence a pricing page shows under the name.">
+            <Textarea name="description" value={form.description} rows={2} />
+          </Field>
+
+          <Field label="Features" description="One to a line. A pricing page shows them as a list.">
+            <Textarea name="features" value={form.features} rows={4} />
+          </Field>
+
+          <Label e:if={form.id !== ""}>
+            <Switch checked={form.active} /> Active. An archived product is not offered for sale.
+          </Label>
+
+          <div class="cluster is-sm">
+            <Button type="submit" variant="primary" loading={form.saving}>{saveLabel(form)}</Button>
+            <Button e:if={form.id !== ""} type="button" variant="outline" onclick={() => clear(form)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+
+        <p e:if={form.error !== ""} class="billing-products-error" role="alert">{form.error}</p>
+      </CardContent>
+    </Card>
+
+    <Empty e:if={data.products.length === 0} variant="outline" class="flex-none"
+           title="No products yet." description="Add a product above, or import them from the payment vendor." />
+
+    <ProductCard e:for={product of data.products} {product} canManage={data.canManage}
+                 onEdit={(chosen: CatalogProduct) => edit(form, chosen)}
+                 onChange={(saved: CatalogProduct) => put(data.products, saved)} />
   </div>
 </Products>

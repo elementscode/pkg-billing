@@ -1,5 +1,6 @@
 export { authorize, configure, BillingHooks, BillingOptions } from "./configure";
 export * from "./models";
+export { addPrice, dollarsToCents, listCatalog, saveProduct, setPriceActive } from "./catalog";
 export {
   currentPlan,
   customerFor,

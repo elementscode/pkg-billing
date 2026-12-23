@@ -114,7 +114,6 @@ shows. "Pages" below has the two files of an app page.
 
 ```ts
 import * as billing from "@elements/billing";
-import { checkout } from "@elements/billing-stripe";
 
 billing.configure(config.billing, {
   authorize: (action) => {
@@ -124,12 +123,11 @@ billing.configure(config.billing, {
         break;
 
       case billing.BillingAction.Import:
+      case billing.BillingAction.ManageCatalog:
         requireAdmin();
         break;
     }
   },
-
-  checkout,
 
   onPaid: (payment) => {
     ledger.post({
@@ -181,6 +179,10 @@ interface BillingHooks {
   onPayout?: (payout: Payout) => void | Promise<void>;
   onSubscriptionChanged?: (subscription: Subscription) => void | Promise<void>;
   onPlanChanged?: (change: PlanChange) => unknown;
+  onProductSaved?: (product: Product) => unknown;
+  onPriceSaved?: (price: Price) => unknown;
+  productUrl?: (product: Product) => string | null;
+  priceUrl?: (price: Price) => string | null;
   authorize?: (action: BillingAction) => unknown;
   checkout?: (request: CheckoutRequest) => Promise<string>;
 }
@@ -217,6 +219,11 @@ interface CheckoutRequest {
   gives a `userId` to a customer who has a running subscription. It is not
   called for a customer whose `userId` is null. "Deliver Your Product" below
   has an example.
+- `onProductSaved` is called when the products page adds or changes a
+  product, and `onPriceSaved` when the page adds, archives or restores a
+  price. `productUrl` and `priceUrl` return the address of a row's page at the
+  payment vendor, or null. A vendor package exports the four functions.
+  "Products and Prices" below has the wiring.
 - Billing calls each `on` hook inside the `db.tx()` that writes the row. The
   rows a hook writes commit with billing's row. When a hook throws, billing's
   row and the hook's rows are rolled back, and the error reaches the caller.
@@ -237,6 +244,7 @@ with its action as its first statement.
 |---|---|---|
 | `BillingAction.Read` | Open billing's pages and read the rows they list. | The `load` function of each page: `overview`, `payments`, `subscriptions`, `customers`, `customer`, `products`, `payouts` |
 | `BillingAction.Import` | Start an import of a vendor's history. | `importNow` in `@elements/billing-stripe` |
+| `BillingAction.ManageCatalog` | Add and change products, their features and their prices. | `saveProduct`, `addPrice`, `setPriceActive` |
 
 `authorize(action)` is exported for a vendor package. It calls the app's
 `authorize` hook with the action, and throws a `ForbiddenError` when the app
@@ -285,6 +293,68 @@ before changes no row, calls no hook and returns the first row with
 A vendor package calls `recordPayment` once per payment, after it has read the
 vendor's fee. `onPaid` is therefore called with the gross amount, the fee and
 the net amount, and a journal entry posted from `onPaid` has all three.
+
+## Products and Prices
+
+The `products` page is where a person adds what the business sells. An app
+routes the page at `<path>/products`.
+
+1. Fill in the form at the top of the page: a name, one sentence of
+   description, and the features, one to a line. Press "Add product".
+2. The product appears in the list under the form. In the product's card, type
+   a price in dollars, choose "Each month", "Each year" or "Once", and press
+   "Add price". Billing stores the amount in cents. A product can have several
+   prices, such as a monthly price and a yearly price.
+3. `listPlans()` now returns the product's recurring prices, so the app's
+   pricing page shows them.
+
+"Change" on a product's card fills the form with the product, to change its
+name, description, features and whether it is active. The amount of a price is
+never changed, because a payment vendor keeps a price as it was sold. To change
+what a product costs, press "Archive" on the price and add another price.
+`listPlans()` leaves out an archived price, and a checkout of an archived price
+is refused. A subscription that already has the price keeps the price.
+
+The page calls three `@rpc` functions, each exported from `@elements/billing`.
+Each one calls `authorize(BillingAction.ManageCatalog)` first. A session that
+`authorize` refuses for `ManageCatalog` sees the list with no form and no
+buttons.
+
+| Function | Result |
+|---|---|
+| `saveProduct(input)` | Adds a product, or with an `id` changes it. `input` is `{ id?, name, description, features, active }`. Returns the product as a `CatalogProduct`: the product with `url` and `prices`. |
+| `addPrice(input)` | Adds a price to a product. `input` is `{ productId, amount, interval }`. `amount` is dollars as typed, such as `"50"` or `"49.50"`. `interval` is a `PriceInterval`, or null for a price paid once. Returns the product. |
+| `setPriceActive(priceId, active)` | Archives a price, or restores it when `active` is true. Returns the price's product. |
+| `listCatalog()` | Every product as a `CatalogProduct`, ordered by name, each with its prices ordered by amount. It has the `@server` build tag and is what the page's `load` calls. |
+| `dollarsToCents(amount)` | An amount typed in dollars as an integer of cents. `"$1,200.00"` is 120000. Text that is not dollars and cents throws a `ValidationError`. |
+
+A payment vendor package writes each saved row to the vendor through four
+hooks. With `@elements/billing-stripe`:
+
+```ts setup/packages.ts
+billing.configure(config.billing, {
+  authorize,
+  onProductSaved: billingStripe.pushProduct,
+  onPriceSaved: billingStripe.pushPrice,
+  productUrl: billingStripe.productUrl,
+  priceUrl: billingStripe.priceUrl,
+});
+```
+
+`saveProduct` then creates the product in Stripe, or updates the Stripe
+product, inside the `db.tx()` that writes the billing row. `addPrice` creates
+the price in Stripe, and `setPriceActive` archives or restores the Stripe
+price. When Stripe refuses a request, the billing row is not written and the
+page shows Stripe's message under the form. Each product and each price that
+Stripe has shows an "Open in Stripe" link to the row's page in the Stripe
+dashboard.
+
+Without the hooks, or with no Stripe key set, the rows are saved in billing
+only. `checkout` in `@elements/billing-stripe` creates a price and its product
+in Stripe the first time the price is sold.
+
+Billing names no vendor. The words of the link are "Open in" and the row's
+`vendor` with a capital letter.
 
 ## Deliver Your Product
 
@@ -377,7 +447,7 @@ routes each page and renders the template in its own layout.
 | `subscriptions` | `<Subscriptions>` | `SubscriptionsData` | `<path>/subscriptions` | `authorize(BillingAction.Read)` |
 | `customers` | `<Customers>` | `CustomersData` | `<path>/customers` | `authorize(BillingAction.Read)` |
 | `customer` | `<Customer>` | `CustomerData` | `<path>/customers/:id` | `authorize(BillingAction.Read)`, then throws a `NotFoundError` when no customer has the id in `req.params.id` |
-| `products` | `<Products>` | `ProductsData` | `<path>/products` | `authorize(BillingAction.Read)` |
+| `products` | `<Products>` | `ProductsData` | `<path>/products` | `authorize(BillingAction.Read)`. `canManage` in the data is whether `authorize(BillingAction.ManageCatalog)` allowed the session. |
 | `payouts` | `<Payouts>` | `PayoutsData` | `<path>/payouts` | `authorize(BillingAction.Read)` |
 
 `<path>` is the `path` option. Every data type has `title`, for the app's

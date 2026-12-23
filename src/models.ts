@@ -126,6 +126,44 @@ export interface PriceWithProduct extends Price {
   productName: string;
 }
 
+/** A price on the products page. url is its page at the vendor, or null. */
+export interface CatalogPrice extends Price {
+  url: string | null;
+}
+
+/**
+ * A product on the products page, with its prices, the lowest amount first.
+ * url is the product's page at the vendor, or null when the vendor does not
+ * have the product.
+ */
+export interface CatalogProduct extends Product {
+  url: string | null;
+  prices: CatalogPrice[];
+}
+
+/**
+ * What the products page saves for a product. With an id that product is
+ * changed, and without one a product is added. features is the whole
+ * feature list, in order.
+ */
+export interface SavedProduct {
+  id?: string;
+  name: string;
+  description: string;
+  features: string[];
+  active: boolean;
+}
+
+/**
+ * A price to add on the products page. amount is in dollars as it was
+ * typed, such as "50" or "49.50". interval is null for a price paid once.
+ */
+export interface NewPrice {
+  productId: string;
+  amount: string;
+  interval: PriceInterval | null;
+}
+
 /**
  * Who pays. email and name are null when no one gave one. userId is the id
  * of the app's user, a uuid the app fills. It is null for a customer the

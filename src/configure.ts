@@ -5,6 +5,8 @@ import {
   Payment,
   Payout,
   PlanChange,
+  Price,
+  Product,
   Refund,
   Subscription,
 } from "./models";
@@ -49,10 +51,34 @@ export interface BillingHooks {
   onPlanChanged?: (change: PlanChange) => unknown;
 
   /**
+   * A product was added or changed on the products page. A vendor package
+   * supplies it to make the product at the vendor, or bring it up to date
+   * there, such as `pushProduct` from @elements/billing-stripe.
+   */
+  onProductSaved?: (product: Product) => unknown;
+
+  /**
+   * A price was added, archived or restored on the products page. A vendor
+   * package supplies it, such as `pushPrice` from @elements/billing-stripe.
+   */
+  onPriceSaved?: (price: Price) => unknown;
+
+  /**
+   * The address of a product's page at the vendor, or null when the vendor
+   * does not have the product. The products page links to it. A vendor
+   * package supplies it, such as `productUrl` from @elements/billing-stripe.
+   */
+  productUrl?: (product: Product) => string | null;
+
+  /** The address of a price's page at the vendor, or null. */
+  priceUrl?: (price: Price) => string | null;
+
+  /**
    * Decides whether the current session may take an action in billing. It
    * is given the action and throws to refuse. Every page's load function
-   * calls it first with `BillingAction.Read`, and a vendor
-   * package's import calls it with `BillingAction.Import`. With no
+   * calls it first with `BillingAction.Read`, the functions that change
+   * products and prices call it with `BillingAction.ManageCatalog`, and a
+   * vendor package's import calls it with `BillingAction.Import`. With no
    * `authorize` passed, they refuse.
    */
   authorize?: (action: BillingAction) => unknown;
@@ -130,5 +156,39 @@ export function reportPlanChanged(change: PlanChange): void {
 export async function reportPlanChangedAsync(change: PlanChange): Promise<void> {
   if (hooks.onPlanChanged) {
     await hooks.onPlanChanged(change);
+  }
+}
+
+/**
+ * Calls the app's `onProductSaved` hook, when one was passed.
+ *
+ * @server
+ * @redirect to=reportProductSavedAsync
+ */
+export function reportProductSaved(product: Product): void {
+  throw new Error("@elements/billing: reportProductSaved() is called through reportProductSavedAsync().");
+}
+
+/** @server */
+export async function reportProductSavedAsync(product: Product): Promise<void> {
+  if (hooks.onProductSaved) {
+    await hooks.onProductSaved(product);
+  }
+}
+
+/**
+ * Calls the app's `onPriceSaved` hook, when one was passed.
+ *
+ * @server
+ * @redirect to=reportPriceSavedAsync
+ */
+export function reportPriceSaved(price: Price): void {
+  throw new Error("@elements/billing: reportPriceSaved() is called through reportPriceSavedAsync().");
+}
+
+/** @server */
+export async function reportPriceSavedAsync(price: Price): Promise<void> {
+  if (hooks.onPriceSaved) {
+    await hooks.onPriceSaved(price);
   }
 }
