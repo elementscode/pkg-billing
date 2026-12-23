@@ -283,6 +283,22 @@ function replaceFeatures(productId: string, features: string[]): void {
   });
 }
 
+/*
+ * Makes the transaction wait while another transaction is adding or
+ * changing the row with the same key, and holds the lock until this
+ * transaction ends. An upsert looks for its row and then adds or changes
+ * it. Without the lock, two transactions that are given one vendor id at
+ * the same moment, such as a webhook and the page a buyer returns to, both
+ * find no row and both add one, and the second is refused by the unique
+ * index. With the lock the second waits, finds the first one's row and
+ * changes it. The key is the table and what names the row.
+ */
+function lockRow(table: string, kind: string, key: string): void {
+  db.query`
+    select pg_advisory_xact_lock(hashtextextended(${`billing.${table}:${kind}:${key}`}, 0))
+  `;
+}
+
 /**
  * Adds a product or changes the one it names, and returns the row.
  *
@@ -299,6 +315,7 @@ export function upsertProduct(input: ProductInput): Product {
       existing = findProduct(input.id);
     }
     else if (vendor && vendorId) {
+      lockRow("products", vendor, vendorId);
       existing = findProductByVendorId(vendor, vendorId);
     }
 
@@ -416,6 +433,7 @@ export function upsertPrice(input: PriceInput): Price {
       existing = findPrice(input.id);
     }
     else if (vendor && vendorId) {
+      lockRow("prices", vendor, vendorId);
       existing = findPriceByVendorId(vendor, vendorId);
     }
 
@@ -663,17 +681,23 @@ export function customerFor(userId: string): Customer | null {
   return findCustomerByUserId(userId) ?? null;
 }
 
-/* The row a CustomerInput names: by id, then by vendor id, then by user. */
+/* The row a CustomerInput names: by id, then by vendor id, then by user.
+   A row looked for by its vendor id or its user is locked first, so two
+   upserts of one customer at the same moment do not both add a row. */
 function customerNamed(input: CustomerInput): Customer | undefined {
   if (input.id) {
     return findCustomer(input.id);
   }
 
   if (input.vendor && input.vendorId) {
+    lockRow("customers", input.vendor, input.vendorId);
+
     return findCustomerByVendorId(input.vendor, input.vendorId);
   }
 
   if (input.userId) {
+    lockRow("customers", "user", input.userId);
+
     return findCustomerByUserId(input.userId);
   }
 
@@ -1085,6 +1109,7 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
       existing = findSubscription(input.id);
     }
     else if (vendor && vendorId) {
+      lockRow("subscriptions", vendor, vendorId);
       existing = findSubscriptionByVendorId(vendor, vendorId);
     }
 
