@@ -1,4 +1,4 @@
-import { Request, Response, test, equal } from "@elements/app";
+import { ForbiddenError, Request, Response, test, equal } from "@elements/app";
 import { addPrice, listCatalog, saveProduct, setPriceActive } from "./catalog";
 import { configure } from "./configure";
 import { BillingAction, PriceInterval } from "./models";
@@ -40,13 +40,21 @@ function answerLater(answer: boolean): () => Promise<boolean> {
   };
 }
 
-const NOT_TRUE = "@elements/billing: the authorize function passed to billing.configure() did not return true.";
+/* What thrown() returns for a ForbiddenError, which billing throws with no message. */
+const NOT_TRUE = "a ForbiddenError";
 
-/** The message of what the call throws, or "" when it throws nothing. */
+/**
+ * What the call throws: NOT_TRUE for a ForbiddenError, the message of
+ * another error, or "" when it throws nothing.
+ */
 async function thrown(call: () => unknown): Promise<string> {
   try {
     await call();
   } catch (error) {
+    if (error instanceof ForbiddenError) {
+      return NOT_TRUE;
+    }
+
     return (error as Error).message;
   }
 
