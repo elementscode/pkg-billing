@@ -31,11 +31,12 @@ export interface PaymentsData {
 /**
  * The links of the payments page, which the app's wrapper template passes
  * as `links`. record returns the address of the app's own record with the
- * id, for the records the app put in the data's `records`. The page calls
- * it only for those, so an app that sets no records returns "".
+ * id, for the records the app put in the data's `records`. It is null for
+ * an app with no page for such a record: a record's text is then written
+ * with no link.
  */
 export interface PaymentsLinks {
-  record: (id: string) => string;
+  record: ((id: string) => string) | null;
 }
 
 /**

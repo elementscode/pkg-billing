@@ -114,13 +114,71 @@ test("billing links", () => {
     equal(appLinks(new ProductsPage({ data: loadProducts(asking({}), RES) }).toHtml()), []);
   });
 
+  test("a link the app passes as null is the same text with no link", async () => {
+    configure({}, { authorize: () => true });
+
+    const grace = upsertCustomer({ email: `grace@${MARK}null.example`, name: "Grace Nulltest" });
+    const payment = await recordPayment({
+      vendor: MARK,
+      vendorId: `${MARK}_null_pay`,
+      customerId: grace.id,
+      grossCents: 1000,
+      feeCents: 50,
+      description: `${MARK}null`,
+    });
+
+    await recordPayout({ vendor: MARK, vendorId: `${MARK}_null_po`, amountCents: 900 });
+
+    const customers = new CustomersPage({
+      data: loadCustomers(asking({ q: `${MARK}null` }), RES),
+      links: { customer: null },
+    }).toHtml();
+
+    equal(customers.includes("<span>Grace Nulltest</span>"), true);
+    equal(appLinks(customers), []);
+
+    const customer = new CustomerPage({
+      data: loadCustomer(asking({}, grace.id), RES),
+      links: { customers: null },
+    }).toHtml();
+
+    equal(customer.includes("Grace Nulltest"), true);
+    equal(customer.includes("page-header-back"), false);
+    equal(appLinks(customer), []);
+
+    const payments = new PaymentsPage({
+      data: {
+        ...loadPayments(asking({ q: `${MARK}null` }), RES),
+        recordsLabel: "Entry",
+        records: { [payment.record.id]: { id: "e1", text: "E-0001" } },
+      },
+      links: { record: null },
+    }).toHtml();
+
+    equal(/<span[^>]*>E-0001<\/span>/.test(payments), true);
+    equal(appLinks(payments), []);
+
+    const payoutsData = loadPayouts(asking({}), RES);
+    const payouts = new PayoutsPage({
+      data: {
+        ...payoutsData,
+        recordsLabel: "Entry",
+        records: { [payoutsData.payouts[0].id]: { id: "e2", text: "E-0002" } },
+      },
+      links: { record: null },
+    }).toHtml();
+
+    equal(/<span[^>]*>E-0002<\/span>/.test(payouts), true);
+    equal(appLinks(payouts), []);
+  });
+
   test("a filter form of a list page names no address, so it asks the page the browser is at", () => {
     configure({}, { authorize: () => true });
 
     const pages = [
-      new CustomersPage({ data: loadCustomers(asking({}), RES), links: { customer: () => "" } }).toHtml(),
-      new PaymentsPage({ data: loadPayments(asking({}), RES), links: { record: () => "" } }).toHtml(),
-      new PayoutsPage({ data: loadPayouts(asking({}), RES), links: { record: () => "" } }).toHtml(),
+      new CustomersPage({ data: loadCustomers(asking({}), RES), links: { customer: null } }).toHtml(),
+      new PaymentsPage({ data: loadPayments(asking({}), RES), links: { record: null } }).toHtml(),
+      new PayoutsPage({ data: loadPayouts(asking({}), RES), links: { record: null } }).toHtml(),
       new SubscriptionsPage({ data: loadSubscriptions(asking({}), RES) }).toHtml(),
     ];
 

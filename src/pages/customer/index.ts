@@ -27,10 +27,12 @@ export interface CustomerData {
 
 /**
  * The links of the customer page, which the app's wrapper template passes
- * as `links`. customers is the address the app routes the customers page at.
+ * as `links`. customers is the address the app routes the customers page
+ * at, or null for an app that does not route it: the page then has no link
+ * back.
  */
 export interface CustomerLinks {
-  customers: string;
+  customers: string | null;
 }
 
 /* The shape of a row id. Any other text in the path names no customer, and

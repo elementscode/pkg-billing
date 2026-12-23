@@ -21,7 +21,7 @@ function lede(data: CustomerData): string {
 /**
  * The whole content of billing's customer page. data is what the page's
  * load function returns. links is the address of the customers page in the
- * app.
+ * app, and with null the page has no link back.
  */
 <Customer (
   data: CustomerData,
@@ -29,7 +29,7 @@ function lede(data: CustomerData): string {
 )>
   <div class="billing-customer stack is-xl">
     <PageHeader title={data.title} description={lede(data)}
-                backHref={links.customers} backText="Customers" />
+                backHref={links.customers ?? ""} backText="Customers" />
 
     <CustomerLifetimeSummary lifetime={data.lifetime} currency={data.currency} />
 

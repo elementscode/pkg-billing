@@ -7,14 +7,15 @@ import { Payout, RowRecord } from "../../models";
 /**
  * Payouts to the bank as a table: the day it was sent, the day it arrives,
  * the status and the amount. With a `recordsLabel` the table ends with a
- * column of that heading, and a payout whose id is in `records` has a link
- * there, to the address `recordLink` returns for the record's id.
+ * column of that heading, and a payout whose id is in `records` has the
+ * record's text there: a link to the address `recordLink` returns for the
+ * record's id, or the text alone when `recordLink` is null.
  */
 <PayoutList (
   payouts: Payout[],
   recordsLabel: string = "",
   records: Record<string, RowRecord> = {},
-  recordLink: ((id: string) => string) | undefined = undefined,
+  recordLink: ((id: string) => string) | null = null,
 )>
   <Empty e:if={payouts.length === 0} variant="outline" class="flex-none"
          title="No payouts yet." description="A payout appears here when the payment vendor sends money to the bank." />
@@ -40,6 +41,7 @@ import { Payout, RowRecord } from "../../models";
           <TableCell e:if={recordsLabel !== ""}>
             <a e:if={records[payout.id] && recordLink} class="link-action font-mono"
                href={recordLink?.(records[payout.id].id)}>{records[payout.id].text}</a>
+            <span e:if={records[payout.id] && !recordLink} class="font-mono">{records[payout.id].text}</span>
           </TableCell>
         </tr>
       </tbody>

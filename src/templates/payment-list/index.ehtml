@@ -12,14 +12,15 @@ function payer(payment: PaymentWithCustomer): string {
 /**
  * Payments as a table: the day, who paid, what for, and the gross, fee and
  * net amounts. With a `recordsLabel` the table ends with a column of that
- * heading, and a payment whose id is in `records` has a link there, to the
- * address `recordLink` returns for the record's id.
+ * heading, and a payment whose id is in `records` has the record's text
+ * there: a link to the address `recordLink` returns for the record's id, or
+ * the text alone when `recordLink` is null.
  */
 <PaymentList (
   payments: PaymentWithCustomer[],
   recordsLabel: string = "",
   records: Record<string, RowRecord> = {},
-  recordLink: ((id: string) => string) | undefined = undefined,
+  recordLink: ((id: string) => string) | null = null,
 )>
   <Empty e:if={payments.length === 0} variant="outline" class="flex-none"
          title="No payments yet." description="A payment appears here when the payment vendor reports it." />
@@ -54,6 +55,7 @@ function payer(payment: PaymentWithCustomer): string {
           <TableCell e:if={recordsLabel !== ""}>
             <a e:if={records[payment.id] && recordLink} class="link-action font-mono"
                href={recordLink?.(records[payment.id].id)}>{records[payment.id].text}</a>
+            <span e:if={records[payment.id] && !recordLink} class="font-mono">{records[payment.id].text}</span>
           </TableCell>
         </tr>
       </tbody>

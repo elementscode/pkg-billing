@@ -6,12 +6,13 @@ import { CustomerWithTotals } from "../../models";
 /**
  * Customers as a table: the email, the name, the number of their payments
  * and what they have paid. The name links to the customer's own page, at
- * the address `customerLink` returns for the customer's id. `currency` is
- * the currency the sum is written in.
+ * the address `customerLink` returns for the customer's id. With a
+ * `customerLink` of null the name is text with no link. `currency` is the
+ * currency the sum is written in.
  */
 <CustomerList (
   customers: CustomerWithTotals[],
-  customerLink: (id: string) => string,
+  customerLink: ((id: string) => string) | null,
   currency: string = "USD",
 )>
   <Empty e:if={customers.length === 0} variant="outline" class="flex-none"
@@ -30,7 +31,8 @@ import { CustomerWithTotals } from "../../models";
         <tr e:for={customer of customers}>
           <TableCell>{customer.email ?? ""}</TableCell>
           <TableCell>
-            <a href={customerLink(customer.id)}>{customer.name || customer.email || "Customer"}</a>
+            <a e:if={customerLink} href={customerLink?.(customer.id)}>{customer.name || customer.email || "Customer"}</a>
+            <span e:if={!customerLink}>{customer.name || customer.email || "Customer"}</span>
           </TableCell>
           <TableCell align="end">{customer.payments}</TableCell>
           <TableCell align="end">{money(customer.grossCents, currency)}</TableCell>

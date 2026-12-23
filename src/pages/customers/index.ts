@@ -24,10 +24,11 @@ export interface CustomersData {
 /**
  * The links of the customers page, which the app's wrapper template passes
  * as `links`. customer returns the address the app routes the customer page
- * at for the customer with the id.
+ * at for the customer with the id, or is null for an app that does not
+ * route it: each customer's name is then text with no link.
  */
 export interface CustomersLinks {
-  customer: (id: string) => string;
+  customer: ((id: string) => string) | null;
 }
 
 /**
