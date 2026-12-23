@@ -2,15 +2,47 @@ import "./style.css";
 import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
+import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
+import { Field } from "@elements/ui/field";
+import { Input } from "@elements/ui/input";
 import { Item, ItemActions, ItemContent, ItemGroup, ItemTitle } from "@elements/ui/item";
-import { setPriceActive } from "../../catalog";
+import { NativeSelect } from "@elements/ui/native-select";
+import { addPrice, setPriceActive } from "../../catalog";
 import { intervalName, money } from "../../format";
-import { CatalogPrice, CatalogProduct } from "../../models";
+import { CatalogPrice, CatalogProduct, PriceInterval } from "../../models";
 
 /** Why a price in the list was not archived or restored, or "". */
 interface CardState {
   error: string;
 }
+
+/**
+ * The price being added to the product. open is whether the dialog that
+ * holds the form is showing. interval is "" for a price paid once.
+ */
+interface PriceForm {
+  open: boolean;
+  amount: string;
+  interval: string;
+  saving: boolean;
+  error: string;
+}
+
+function blankPrice(): PriceForm {
+  return {
+    open: false,
+    amount: "",
+    interval: PriceInterval.Month,
+    saving: false,
+    error: "",
+  };
+}
+
+const INTERVALS = [
+  { value: PriceInterval.Month, label: "Each month" },
+  { value: PriceInterval.Year, label: "Each year" },
+  { value: "", label: "Once" },
+];
 
 function amount(price: CatalogPrice): string {
   return `${money(price.amountCents, price.currency)} ${intervalName(price.interval)}`;
@@ -38,21 +70,49 @@ function setActive(
   }
 }
 
+/* Empties the form of a price. The Add price button calls it as the dialog opens. */
+function startPrice(form: PriceForm): void {
+  form.amount = "";
+  form.interval = PriceInterval.Month;
+  form.saving = false;
+  form.error = "";
+}
+
+function savePrice(product: CatalogProduct, form: PriceForm, onChange: (saved: CatalogProduct) => void): void {
+  form.saving = true;
+  form.error = "";
+
+  try {
+    const saved = addPrice({
+      productId: product.id,
+      amount: form.amount,
+      interval: form.interval === "" ? null : form.interval as PriceInterval,
+    });
+
+    onChange(saved);
+    form.open = false;
+  } catch (e) {
+    form.error = (e as Error).message;
+  }
+
+  form.saving = false;
+}
+
 /**
  * One product of the products page: its name, description and features, a
- * list of its prices, and the Change and Add price buttons. The page that
- * shows the card holds the forms: `onEdit` is called with the product when
- * its Change button is pressed, and `onAddPrice` when its Add price button
- * is pressed. `onChange` is called with the product as it is after a price
- * was archived or restored. With `canManage` false the card only lists.
+ * list of its prices, the Change button, and an Add price button that opens
+ * a dialog with the form for a price. `onEdit` is called with the product
+ * when its Change button is pressed. `onChange` is called with the product
+ * as it is after a price was added, archived or restored. With `canManage`
+ * false the card only lists.
  */
 <ProductCard (
   product: CatalogProduct,
   canManage: boolean = false,
   onEdit: (product: CatalogProduct) => void = () => {},
-  onAddPrice: (product: CatalogProduct) => void = () => {},
   onChange: (saved: CatalogProduct) => void = () => {},
   private state: CardState = { error: "" },
+  private form: PriceForm = blankPrice(),
 )>
   <Card title={product.name} description={product.description ?? ""} class="billing-product-card">
     <div slot="action" class="cluster is-sm">
@@ -102,9 +162,31 @@ function setActive(
       <p e:if={state.error !== ""} class="billing-product-card-error" role="alert">{state.error}</p>
 
       <div e:if={canManage} class="cluster">
-        <Button variant="outline" size="sm" class="billing-product-card-add-price" onclick={() => onAddPrice(product)}>
-          Add price
-        </Button>
+        <Dialog open={form.open} title="Add price" description={product.name} size="sm">
+          <Button slot="trigger" variant="outline" size="sm" class="billing-product-card-add-price"
+                  onclick={() => startPrice(form)}>
+            Add price
+          </Button>
+
+          <form class="billing-product-card-form" onsubmit={() => savePrice(product, form, onChange)}>
+            <div class="billing-product-card-fields">
+              <Field label="Price in dollars">
+                <Input name="amount" value={form.amount} placeholder="50.00" inputmode="decimal" required />
+              </Field>
+
+              <Field label="Charged">
+                <NativeSelect name="interval" value={form.interval} options={INTERVALS} />
+              </Field>
+            </div>
+
+            <p e:if={form.error !== ""} class="billing-product-card-error" role="alert">{form.error}</p>
+
+            <DialogFooter>
+              <DialogClose><Button variant="outline">Cancel</Button></DialogClose>
+              <Button type="submit" variant="primary" loading={form.saving}>Add price</Button>
+            </DialogFooter>
+          </form>
+        </Dialog>
       </div>
     </CardContent>
   </Card>

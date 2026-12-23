@@ -14,6 +14,20 @@
     --item-content-min: 7rem;
   }
 
+  /* The fields and the buttons of the form for a price, spaced like the
+     dialog's own parts. */
+  .billing-product-card-form {
+    display: grid;
+    gap: var(--dialog-gap);
+  }
+
+  /* The fields one under another. Each field keeps a line under its control
+     for its error, so a message never moves the fields. */
+  .billing-product-card-fields {
+    display: grid;
+    gap: var(--space-2);
+  }
+
   .billing-product-card-error {
     margin: 0;
     color: var(--danger-ink);
