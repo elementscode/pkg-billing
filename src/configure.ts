@@ -75,13 +75,14 @@ export interface BillingHooks {
 
   /**
    * Decides whether the current session may take an action in billing. It
-   * is given the action and throws to refuse. Every page's load function
-   * calls it first with `BillingAction.Read`, the functions that change
-   * products and prices call it with `BillingAction.ManageCatalog`, and a
-   * vendor package's import calls it with `BillingAction.Import`. With no
-   * `authorize` passed, they refuse.
+   * is given the action and returns true to allow it. Billing refuses the
+   * action when the hook returns anything else, returns nothing or throws,
+   * and when no `authorize` was passed. Every page's load function calls it
+   * first with `BillingAction.Read`, the functions that change products and
+   * prices call it with `BillingAction.ManageCatalog`, and a vendor
+   * package's import calls it with `BillingAction.Import`.
    */
-  authorize?: (action: BillingAction) => unknown;
+  authorize?: (action: BillingAction) => boolean | Promise<boolean>;
 
   /**
    * Starts a checkout for a price and a customer and returns the URL to
@@ -138,10 +139,13 @@ export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
 }
 
 /**
- * Throws unless the app's `authorize` hook allows the current session to
- * take the action. The hook's answer is waited for, so a hook that reads
- * the user's roles from the database refuses before anything is loaded or
- * written.
+ * Throws unless the app's `authorize` hook returns true for the action.
+ * The hook's answer is waited for, so a hook that reads the user's roles
+ * from the database refuses before anything is loaded or written. A hook
+ * that returns false, another value or nothing is refused with a
+ * ForbiddenError, and so is an app that passed no hook. An error the hook
+ * throws is thrown on unchanged, so a hook that throws an AuthError sends a
+ * signed-out person to sign in.
  *
  * @server
  */
@@ -150,7 +154,9 @@ export function authorize(action: BillingAction): void {
     throw new ForbiddenError("@elements/billing: pass an authorize function to billing.configure() to allow access.");
   }
 
-  settle(hooks.authorize(action));
+  if (settle(hooks.authorize(action)) !== true) {
+    throw new ForbiddenError("@elements/billing: the authorize function passed to billing.configure() did not return true.");
+  }
 }
 
 /*

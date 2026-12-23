@@ -127,6 +127,9 @@ billing.configure(config.billing, {
         requireAdmin();
         break;
     }
+
+    // Billing allows the action only when the hook returns true.
+    return true;
   },
 
   onPaid: (payment) => {
@@ -183,7 +186,7 @@ interface BillingHooks {
   onPriceSaved?: (price: Price) => unknown;
   productUrl?: (product: Product) => string | null;
   priceUrl?: (price: Price) => string | null;
-  authorize?: (action: BillingAction) => unknown;
+  authorize?: (action: BillingAction) => boolean | Promise<boolean>;
   checkout?: (request: CheckoutRequest) => Promise<string>;
 }
 
@@ -227,9 +230,13 @@ interface CheckoutRequest {
 - Billing calls each `on` hook inside the `db.tx()` that writes the row. The
   rows a hook writes commit with billing's row. When a hook throws, billing's
   row and the hook's rows are rolled back, and the error reaches the caller.
-- `authorize` is given a `BillingAction` and throws to refuse the current
-  session. The `load` function of every page calls `authorize` first. When the
-  app passes no `authorize`, each `load` function throws a `ForbiddenError`.
+- `authorize` is given a `BillingAction` and must return `true` to allow the
+  current session to take the action. Billing throws a `ForbiddenError` when
+  the hook returns `false`, another value or nothing, and when the app passes
+  no `authorize`. A hook can also throw to refuse, and billing throws the
+  hook's error on unchanged, so a hook that throws an `AuthError` sends a
+  signed-out person to sign in. The hook can be `async`. The `load` function
+  of every page calls `authorize` first.
 - `checkout` returns the URL of a checkout page for a price and a customer.
   `startCheckout` calls `checkout`. `@elements/billing-stripe` exports a
   function to pass here.
@@ -248,7 +255,7 @@ with its action as its first statement.
 
 `authorize(action)` is exported for a vendor package. It calls the app's
 `authorize` hook with the action, and throws a `ForbiddenError` when the app
-passed no hook.
+passed no hook or the hook did not return `true`.
 
 The types `Product`, `Price`, `Customer`, `Subscription`, `Payment`, `Refund`,
 `Payout`, `CustomerActivity`, `CustomerLifetime` and the input types are

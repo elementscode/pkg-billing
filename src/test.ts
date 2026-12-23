@@ -67,11 +67,13 @@ function customerRequest(id: string): Request {
 }
 
 /** An authorize hook that throws for one action and allows the others. */
-function refuse(action: BillingAction): (asked: BillingAction) => void {
+function refuse(action: BillingAction): (asked: BillingAction) => boolean {
   return (asked) => {
     if (asked === action) {
       throw new Error("refused");
     }
+
+    return true;
   };
 }
 
@@ -307,7 +309,7 @@ test("billing", () => {
   });
 
   test("recurring revenue multiplies a price by the subscription's quantity", async () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const product = upsertProduct({ name: "Team" });
     const monthly = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
@@ -327,7 +329,7 @@ test("billing", () => {
   });
 
   test("recurring revenue leaves out a trialing, a canceled and an ended subscription, and counts the trial on its own", async () => {
-    configure({ path: "/money" }, { authorize: () => {} });
+    configure({ path: "/money" }, { authorize: () => true });
 
     const product = upsertProduct({ name: "Team" });
     const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
@@ -396,7 +398,7 @@ test("billing", () => {
   });
 
   test("the subscriptions page shows a quantity that is not 1 and the trial end of a trial", async () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const product = upsertProduct({ name: "Team" });
     const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
@@ -818,7 +820,7 @@ test("billing", () => {
   });
 
   test("the overview page shows recurring revenue and links under the mount path", async () => {
-    configure({ path: "/money" }, { authorize: () => {} });
+    configure({ path: "/money" }, { authorize: () => true });
 
     const product = upsertProduct({ name: "Team" });
     const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
@@ -836,7 +838,7 @@ test("billing", () => {
   });
 
   test("the payments page lists gross, fee and net", async () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     await recordPayment(PAID);
 
@@ -848,7 +850,7 @@ test("billing", () => {
   });
 
   test("the products page has a row for each price", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const product = upsertProduct({ name: "Team" });
 
@@ -862,7 +864,7 @@ test("billing", () => {
   });
 
   test("the customers page links each customer's name to their page under the mount path", () => {
-    configure({ path: "/money" }, { authorize: () => {} });
+    configure({ path: "/money" }, { authorize: () => true });
 
     const ada = upsertCustomer({ email: "ada@example.com", name: "Ada" });
     const page = new CustomersPage({ data: loadCustomers(REQ, RES) }).toHtml();
@@ -871,7 +873,7 @@ test("billing", () => {
   });
 
   test("the customer page's load returns the subscriptions, the payments and refunds newest first, and the totals", async () => {
-    configure({ path: "/money" }, { authorize: () => {} });
+    configure({ path: "/money" }, { authorize: () => true });
 
     const product = upsertProduct({ name: "Team" });
     const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
@@ -936,7 +938,7 @@ test("billing", () => {
   });
 
   test("the customer page's load of a customer with nothing shows empty lists and zero totals", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const cy = upsertCustomer({ email: "cy@example.com" });
     const data = loadCustomer(customerRequest(cy.id), RES);
@@ -949,7 +951,7 @@ test("billing", () => {
   });
 
   test("the customer page's load throws a not-found error for an id no customer has", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const missing = ["019b0000-0000-7000-8000-000000000000", "not-an-id", ""];
 

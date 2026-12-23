@@ -254,7 +254,7 @@ test("billing paging", () => {
   });
 
   test("a list page's load reads the search, the status and the page from the query", async () => {
-    configure({ path: "/money" }, { authorize: () => {} });
+    configure({ path: "/money" }, { authorize: () => true });
     await sixtyPayments();
 
     const data = loadPayments(asking({ q: ` ${MARK} `, status: "succeeded", page: "2" }), RES);
@@ -280,7 +280,7 @@ test("billing paging", () => {
   });
 
   test("a search that matches nothing says so, and a list with no rows keeps its first message", async () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
     await sixtyPayments();
 
     const none = new PaymentsPage({ data: loadPayments(asking({ q: "no such payment anywhere" }), RES) }).toHtml();
@@ -290,7 +290,7 @@ test("billing paging", () => {
   });
 
   test("the other list pages read their query too", async () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const ada = upsertCustomer({ email: `ada@${MARK}.example` });
 

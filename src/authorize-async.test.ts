@@ -19,15 +19,28 @@ const REFUSED = "refused after a wait";
 /* An authorize hook that answers late, as one that reads the user's roles
    from the database does. It refuses the actions it is given and allows
    the others. */
-function refuseLater(...refused: BillingAction[]): (asked: BillingAction) => Promise<void> {
+function refuseLater(...refused: BillingAction[]): (asked: BillingAction) => Promise<boolean> {
   return async (asked) => {
     await Promise.resolve();
 
     if (refused.includes(asked)) {
       throw new Error(REFUSED);
     }
+
+    return true;
   };
 }
+
+/* An authorize hook that answers late with the value it is given. */
+function answerLater(answer: boolean): () => Promise<boolean> {
+  return async () => {
+    await Promise.resolve();
+
+    return answer;
+  };
+}
+
+const NOT_TRUE = "@elements/billing: the authorize function passed to billing.configure() did not return true.";
 
 /** The message of what the call throws, or "" when it throws nothing. */
 async function thrown(call: () => unknown): Promise<string> {
@@ -63,7 +76,7 @@ test("an async authorize hook", () => {
   });
 
   test("a hook that refuses ManageCatalog after a wait refuses the three functions, and nothing is written", async () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const product = saveProduct(TEAM);
     const price = addPrice({ productId: product.id, amount: "50", interval: PriceInterval.Month }).prices[0];
@@ -80,6 +93,42 @@ test("an async authorize hook", () => {
     equal(catalog[0].name, "Team");
     equal(catalog[0].prices.length, 1);
     equal(findPrice(price.id).active, true);
+  });
+
+  test("a hook that returns nothing is refused", async () => {
+    // An app written for the old rule, where a hook allowed by not throwing.
+    configure({}, { authorize: (() => {}) as unknown as () => boolean });
+
+    equal(await thrown(() => loadOverview(REQ, RES)), NOT_TRUE);
+    equal(await thrown(() => saveProduct(TEAM)), NOT_TRUE);
+    equal(listCatalog().length, 0);
+  });
+
+  test("an async hook that returns true is allowed", async () => {
+    configure({}, { authorize: answerLater(true) });
+
+    equal(await thrown(() => loadOverview(REQ, RES)), "");
+    equal(await thrown(() => loadPayments(REQ, RES)), "");
+    equal(saveProduct(TEAM).name, "Team");
+    equal(loadProducts(REQ, RES).canManage, true);
+  });
+
+  test("an async hook that returns false is refused, and so is a value that is not true", async () => {
+    configure({}, { authorize: answerLater(false) });
+
+    equal(await thrown(() => loadOverview(REQ, RES)), NOT_TRUE);
+    equal(await thrown(() => saveProduct(TEAM)), NOT_TRUE);
+    equal(listCatalog().length, 0);
+
+    configure({}, { authorize: (async () => "yes") as unknown as () => Promise<boolean> });
+
+    equal(await thrown(() => loadOverview(REQ, RES)), NOT_TRUE);
+  });
+
+  test("the products page says the session may not manage the catalog when the hook returns false for it", async () => {
+    configure({}, { authorize: async (asked) => asked !== BillingAction.ManageCatalog });
+
+    equal(loadProducts(REQ, RES).canManage, false);
   });
 
   test("the products page says the session may not manage the catalog when the hook refuses after a wait", async () => {

@@ -10,11 +10,13 @@ const REQ = {} as Request;
 const RES = {} as Response;
 
 /** An authorize hook that throws for one action and allows the others. */
-function refuse(action: BillingAction): (asked: BillingAction) => void {
+function refuse(action: BillingAction): (asked: BillingAction) => boolean {
   return (asked) => {
     if (asked === action) {
       throw new Error("refused");
     }
+
+    return true;
   };
 }
 
@@ -56,7 +58,7 @@ test("products and prices", () => {
   });
 
   test("saveProduct adds a product with its description and features, and changes it by id", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const added = saveProduct({ ...TEAM, name: "  Team  ", features: ["Five seats", "", "Email support"] });
 
@@ -85,14 +87,14 @@ test("products and prices", () => {
   });
 
   test("saveProduct refuses a product with no name", async () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     equal(await thrown(() => saveProduct({ ...TEAM, name: "  " })), "A product needs a name.");
     equal(listCatalog().length, 0);
   });
 
   test("addPrice stores dollars as cents with the interval, and listCatalog orders a product's prices by amount", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const product = saveProduct(TEAM);
 
@@ -109,7 +111,7 @@ test("products and prices", () => {
   });
 
   test("addPrice refuses an amount that is not dollars, an interval billing does not have, and a product that is not there", async () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const product = saveProduct(TEAM);
     const week = "week" as PriceInterval;
@@ -124,7 +126,7 @@ test("products and prices", () => {
   });
 
   test("setPriceActive archives and restores a price and keeps its amount and interval", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const product = saveProduct(TEAM);
     const price = addPrice({ productId: product.id, amount: "50", interval: PriceInterval.Month }).prices[0];
@@ -145,7 +147,7 @@ test("products and prices", () => {
     const prices: Price[] = [];
 
     configure({}, {
-      authorize: () => {},
+      authorize: () => true,
 
       // A vendor package makes the row at the vendor and saves its id there.
       onProductSaved: (product) => {
@@ -205,7 +207,7 @@ test("products and prices", () => {
 
   test("the error of a save hook that throws reaches the caller", async () => {
     configure({}, {
-      authorize: () => {},
+      authorize: () => true,
 
       onPriceSaved: () => {
         throw new Error("the vendor refused");
@@ -218,7 +220,7 @@ test("products and prices", () => {
   });
 
   test("a hook that refuses BillingAction.ManageCatalog refuses the three functions and allows the page", async () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const product = saveProduct(TEAM);
     const price = addPrice({ productId: product.id, amount: "50", interval: PriceInterval.Month }).prices[0];
@@ -260,7 +262,7 @@ test("products and prices", () => {
 
   test("the products page shows each product with its description, features, prices, forms and vendor links", () => {
     configure({}, {
-      authorize: () => {},
+      authorize: () => true,
       productUrl: (product) => (product.vendorId ? `https://pay.example.com/products/${product.vendorId}` : null),
       priceUrl: (price) => (price.vendorId ? `https://pay.example.com/prices/${price.vendorId}` : null),
     });
@@ -299,7 +301,7 @@ test("products and prices", () => {
   });
 
   test("the products page with no product says so", () => {
-    configure({}, { authorize: () => {} });
+    configure({}, { authorize: () => true });
 
     const page = new ProductsPage({ data: loadProducts(REQ, RES) }).toHtml();
 
