@@ -1,0 +1,17 @@
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  /* The filter: the search, the status and the button on one line, which
+     wraps on a narrow page. */
+  .billing-list-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-3);
+  }
+
+  /* A filter's field is as wide as an email address, and narrower on a narrow page. */
+  .billing-list-filter > .field {
+    flex: 0 1 16rem;
+  }
+}

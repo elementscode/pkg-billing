@@ -1,0 +1,45 @@
+import "./style.css";
+import { Button } from "@elements/ui/button";
+import { Field } from "@elements/ui/field";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { AnyStatus, statusName } from "../../format";
+
+interface StatusOption {
+  value: string;
+  label: string;
+}
+
+/* The choices of the status field: every status, then each one by name. */
+function optionsOf(statuses: AnyStatus[]): StatusOption[] {
+  const each = statuses.map((status) => ({ value: status as string, label: statusName(status) }));
+
+  return [{ value: "", label: "Every status" }, ...each];
+}
+
+/**
+ * The filter over a list page: a search field, a status field when the
+ * list has statuses, and the button that applies them. It is a form that
+ * opens `action` with the search as `q` and the status as `status` in the
+ * query, so the filter is in the page's address and the list starts again
+ * at its first page.
+ */
+<ListFilter (
+  action: string,
+  text: string = "",
+  status: string = "",
+  statuses: AnyStatus[] = [],
+  searchable: boolean = true,
+)>
+  <form class="billing-list-filter" method="get" action={action}>
+    <Field e:if={searchable} label="Search" reserveError={false}>
+      <Input name="q" type="search" value={text} />
+    </Field>
+
+    <Field e:if={statuses.length > 0} label="Status" reserveError={false}>
+      <NativeSelect name="status" value={status} options={optionsOf(statuses)} />
+    </Field>
+
+    <Button type="submit" variant="outline">Filter</Button>
+  </form>
+</ListFilter>

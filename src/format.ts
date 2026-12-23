@@ -83,3 +83,27 @@ export function intervalName(interval: PriceInterval | null): string {
 
   return `per ${interval}`;
 }
+
+/** A count with its noun, such as "1 payment" or "1,894 payments". */
+export function counted(total: number, one: string, many: string): string {
+  return `${total.toLocaleString("en-US")} ${total === 1 ? one : many}`;
+}
+
+/**
+ * The address of one page of a list: the list's address with the filter
+ * that is showing and the page in its query. A filter value of "" is left
+ * out.
+ */
+export function pageUrl(address: string, filter: Record<string, string>, page: number): string {
+  const query = new URLSearchParams();
+
+  for (const name of Object.keys(filter)) {
+    if (filter[name] !== "") {
+      query.set(name, filter[name]);
+    }
+  }
+
+  query.set("page", String(page));
+
+  return `${address}?${query.toString()}`;
+}

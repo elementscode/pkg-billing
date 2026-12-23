@@ -5,15 +5,22 @@ import {
   CheckoutUrls,
   Customer,
   CustomerActivity,
+  CustomerFilter,
   CustomerInput,
+  CustomerPage,
   CustomerWithTotals,
   MonthOfPayments,
   Payment,
+  PageCount,
+  PaymentFilter,
   PaymentInput,
+  PaymentPage,
   PaymentState,
   PaymentWithCustomer,
   Payout,
+  PayoutFilter,
   PayoutInput,
+  PayoutPage,
   PayoutStatus,
   Plan,
   PlanForSale,
@@ -29,7 +36,9 @@ import {
   Refund,
   RefundInput,
   Subscription,
+  SubscriptionFilter,
   SubscriptionInput,
+  SubscriptionPage,
   SubscriptionStatus,
   SubscriptionWithDetails,
   ActivityKind,
@@ -118,6 +127,15 @@ const REFUNDED: Sql = sql`
   ) r on true
 `;
 
+/* The state of the payment read as p and joined with REFUNDED as r. */
+const PAYMENT_STATE: Sql = sql`
+  case
+    when r.cents = 0 then ${PaymentState.Succeeded}::text
+    when r.cents >= p.grossCents then ${PaymentState.Refunded}::text
+    else ${PaymentState.PartiallyRefunded}::text
+  end
+`;
+
 /* The columns of a payment, read as p and joined with REFUNDED as r. */
 const PAYMENT: Sql = sql`
   p.id,
@@ -133,11 +151,7 @@ const PAYMENT: Sql = sql`
   p.vendor,
   p.vendorId,
   r.cents as refundedCents,
-  case
-    when r.cents = 0 then ${PaymentState.Succeeded}::text
-    when r.cents >= p.grossCents then ${PaymentState.Refunded}::text
-    else ${PaymentState.PartiallyRefunded}::text
-  end as state
+  ${PAYMENT_STATE} as state
 `;
 
 const REFUND: Sql = sql`
@@ -179,6 +193,35 @@ function checkVendor(vendor: string, vendorId: string): void {
   if (!vendor || !vendorId) {
     throw new ValidationError("A record needs a vendor and a vendorId.");
   }
+}
+
+/** How many rows a page of a list holds. */
+export const PAGE_SIZE = 25;
+
+/* Text for a like pattern, with the characters a pattern reads as
+   wildcards written as themselves. */
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, (character) => `\\${character}`);
+}
+
+/* The like pattern that keeps the rows containing a filter's text. With no
+   text it keeps every row. */
+function containing(text: string | undefined): string {
+  return `%${escapeLike((text ?? "").trim())}%`;
+}
+
+/* The page that is read of `total` rows: the page that was asked for, or
+   the first or last page when it is outside them. */
+function pageCount(total: number, asked: number | undefined): PageCount {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(Math.max(1, Math.floor(asked ?? 1) || 1), pages);
+
+  return { total, page, pages };
+}
+
+/* The count a counting query returned. */
+function countOf(row: { count: number } | undefined): number {
+  return row?.count ?? 0;
 }
 
 /* Products */
@@ -441,6 +484,52 @@ export function listCustomers(): CustomerWithTotals[] {
   `.all();
 }
 
+/**
+ * One page of the customers whose email or name contains the filter's
+ * text, each with the number and the sum of their payments, the largest
+ * sum first. Customers with the same sum are in the order of their email,
+ * then their id, so a customer is on one page only.
+ *
+ * @server
+ */
+export function pageCustomers(filter: CustomerFilter = {}): CustomerPage {
+  const text = containing(filter.text);
+
+  const total = countOf(db.query<{ count: number }>`
+    select count(*)::int as count
+    from billing.customers c
+    where coalesce(c.email, '') ilike ${text}
+      or coalesce(c.name, '') ilike ${text}
+  `.first());
+
+  const count = pageCount(total, filter.page);
+
+  const customers = db.query<CustomerWithTotals>`
+    select
+      c.id,
+      c.email,
+      c.name,
+      c.userId,
+      c.vendor,
+      c.vendorId,
+      count(p.id)::int as payments,
+      coalesce(sum(p.grossCents), 0)::float8 as grossCents
+    from billing.customers c
+    left join billing.payments p on p.customerId = c.id
+    where coalesce(c.email, '') ilike ${text}
+      or coalesce(c.name, '') ilike ${text}
+    group by c.id
+    order by
+      grossCents desc,
+      c.email,
+      c.id
+    limit ${PAGE_SIZE}
+    offset ${(count.page - 1) * PAGE_SIZE}
+  `.all();
+
+  return { customers, ...count };
+}
+
 /** @server */
 export function findCustomer(id: string): Customer {
   return db.query<Customer>`
@@ -681,6 +770,70 @@ export function listSubscriptions(customerId?: string): SubscriptionWithDetails[
     ${ofCustomer}
     order by s.id desc
   `.all();
+}
+
+/**
+ * One page of the subscriptions whose customer or product contains the
+ * filter's text and whose status is the filter's, the newest first. The
+ * order is by id, which no two subscriptions share, so a subscription is on
+ * one page only.
+ *
+ * @server
+ */
+export function pageSubscriptions(filter: SubscriptionFilter = {}): SubscriptionPage {
+  const text = containing(filter.text);
+  const status = filter.status ?? null;
+
+  const matching = sql`
+    from billing.subscriptions s
+    join billing.customers c on c.id = s.customerId
+    left join billing.prices p on p.id = s.priceId
+    left join billing.products pr on pr.id = p.productId
+    where (
+        coalesce(c.email, '') ilike ${text}
+        or coalesce(c.name, '') ilike ${text}
+        or coalesce(pr.name, '') ilike ${text}
+      )
+      and (
+        ${status}::billing.subscriptionStatus is null
+        or s.status = ${status}::billing.subscriptionStatus
+      )
+  `;
+
+  const total = countOf(db.query<{ count: number }>`
+    select count(*)::int as count
+    ${matching}
+  `.first());
+
+  const count = pageCount(total, filter.page);
+
+  const subscriptions = db.query<SubscriptionWithDetails>`
+    select
+      s.id,
+      s.customerId,
+      s.priceId,
+      s.status,
+      s.startedAt,
+      s.trialEndsAt,
+      s.currentPeriodEndsAt,
+      s.canceledAt,
+      s.endedAt,
+      s.quantity,
+      s.vendor,
+      s.vendorId,
+      coalesce(c.email, '') as customerEmail,
+      coalesce(c.name, '') as customerName,
+      coalesce(pr.name, '') as productName,
+      coalesce(p.amountCents, 0)::float8 as amountCents,
+      coalesce(p.currency, '') as currency,
+      p.interval
+    ${matching}
+    order by s.id desc
+    limit ${PAGE_SIZE}
+    offset ${(count.page - 1) * PAGE_SIZE}
+  `.all();
+
+  return { subscriptions, ...count };
 }
 
 /** @server */
@@ -1033,6 +1186,57 @@ export function listPayments(limit?: number): PaymentWithCustomer[] {
   `.all();
 }
 
+/**
+ * One page of the payments whose customer, description or vendor id
+ * contains the filter's text and whose state is the filter's, the newest
+ * first. Payments of the same moment are in the order of their id, so a
+ * payment is on one page only.
+ *
+ * @server
+ */
+export function pagePayments(filter: PaymentFilter = {}): PaymentPage {
+  const text = containing(filter.text);
+  const state = filter.state ?? null;
+
+  const matching = sql`
+    from billing.payments p
+    ${REFUNDED}
+    left join billing.customers c on c.id = p.customerId
+    where (
+        coalesce(c.email, '') ilike ${text}
+        or coalesce(c.name, '') ilike ${text}
+        or p.description ilike ${text}
+        or p.vendorId ilike ${text}
+      )
+      and (
+        ${state}::text is null
+        or ${PAYMENT_STATE} = ${state}::text
+      )
+  `;
+
+  const total = countOf(db.query<{ count: number }>`
+    select count(*)::int as count
+    ${matching}
+  `.first());
+
+  const count = pageCount(total, filter.page);
+
+  const payments = db.query<PaymentWithCustomer>`
+    select
+      ${PAYMENT},
+      coalesce(c.email, '') as customerEmail,
+      coalesce(c.name, '') as customerName
+    ${matching}
+    order by
+      p.occurredAt desc,
+      p.id desc
+    limit ${PAGE_SIZE}
+    offset ${(count.page - 1) * PAGE_SIZE}
+  `.all();
+
+  return { payments, ...count };
+}
+
 /** @server */
 export function findPayment(id: string): Payment {
   return db.query<Payment>`
@@ -1250,6 +1454,40 @@ export function listPayouts(): Payout[] {
     from billing.payouts
     order by occurredAt desc, id desc
   `.all();
+}
+
+/**
+ * One page of the payouts whose status is the filter's, the newest first.
+ * Payouts of the same moment are in the order of their id, so a payout is
+ * on one page only.
+ *
+ * @server
+ */
+export function pagePayouts(filter: PayoutFilter = {}): PayoutPage {
+  const status = filter.status ?? null;
+
+  const total = countOf(db.query<{ count: number }>`
+    select count(*)::int as count
+    from billing.payouts
+    where ${status}::billing.payoutStatus is null
+      or status = ${status}::billing.payoutStatus
+  `.first());
+
+  const count = pageCount(total, filter.page);
+
+  const payouts = db.query<Payout>`
+    select ${PAYOUT}
+    from billing.payouts
+    where ${status}::billing.payoutStatus is null
+      or status = ${status}::billing.payoutStatus
+    order by
+      occurredAt desc,
+      id desc
+    limit ${PAGE_SIZE}
+    offset ${(count.page - 1) * PAGE_SIZE}
+  `.all();
+
+  return { payouts, ...count };
 }
 
 /** @server */

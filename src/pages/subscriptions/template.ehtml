@@ -1,9 +1,22 @@
 import type { SubscriptionsData } from "./index";
+import { Empty } from "@elements/ui/empty";
+import { counted, pageUrl } from "../../format";
+import { SubscriptionStatus } from "../../models";
+import { ListFilter } from "../../templates/list-filter";
+import { ListFooter } from "../../templates/list-footer";
 import { SubscriptionList } from "../../templates/subscription-list";
 
+const STATUSES = Object.values(SubscriptionStatus);
+
+/* True when the page shows a part of the subscriptions: a search or a status was asked for. */
+function filtered(data: SubscriptionsData): boolean {
+  return data.text !== "" || data.status !== "";
+}
+
 /**
- * The whole content of billing's subscriptions page. data is what the page's load
- * function returns.
+ * The whole content of billing's subscriptions page: a filter, one page of
+ * the subscriptions and the pages. data is what the page's load function
+ * returns.
  */
 <Subscriptions (
   data: SubscriptionsData,
@@ -11,10 +24,17 @@ import { SubscriptionList } from "../../templates/subscription-list";
   <div class="billing-subscriptions stack is-xl">
     <header class="stack is-xs">
       <p class="eyebrow">Billing</p>
-      <h1>Subscriptions</h1>
+      <h1>{data.title}</h1>
       <p class="lede">Every subscription, with its customer, price and status.</p>
     </header>
 
-    <SubscriptionList subscriptions={data.subscriptions} path={data.path} />
+    <ListFilter action={`${data.path}/subscriptions`} text={data.text} status={data.status} statuses={STATUSES} />
+
+    <Empty e:if={data.total === 0 && filtered(data)} variant="outline" class="flex-none"
+           title="No subscriptions match." description="Change the search or the status." />
+    <SubscriptionList e:if={data.total > 0 || !filtered(data)} subscriptions={data.subscriptions} path={data.path} />
+
+    <ListFooter count={counted(data.total, "subscription", "subscriptions")} page={data.page} pages={data.pages}
+                href={(page: number) => pageUrl(`${data.path}/subscriptions`, { q: data.text, status: data.status }, page)} />
   </div>
 </Subscriptions>

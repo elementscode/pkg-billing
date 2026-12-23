@@ -282,6 +282,7 @@ a promise, so write `await` in front of each call.
 | `customerSince(id)` | The day a customer began: the earliest of the start of their subscriptions, their payments and the day their row was added. Throws a `NotFoundError` when no customer has the id. |
 | `listCustomerActivity(customerId)` | Every payment and refund of one customer, the newest first, each with `kind` (an `ActivityKind`), `state` (a `PaymentState`, null for a refund), `grossCents`, `feeCents` and `netCents`. The amounts of a refund are negative. |
 | `listProducts()`, `listPrices(productId?)`, `listCustomers()`, `listSubscriptions(customerId?)`, `listPayments(limit?)`, `listRefunds(paymentId?)`, `listPayouts()` | The rows of each table. Prices come with the product name, customers with their payment totals, subscriptions with customer, product and price, payments with the customer. |
+| `pagePayments(filter?)`, `pageSubscriptions(filter?)`, `pageCustomers(filter?)`, `pagePayouts(filter?)` | One page of a table's rows, `PAGE_SIZE` (25) rows at most, in the same order as the `list` function of that table. The filter's `text` keeps the rows that contain the text: a payment's customer, description or vendor id, a subscription's customer or product, a customer's email or name. `state` keeps payments of one `PaymentState`, and `status` keeps subscriptions or payouts of one status. `page` is the page, counted from 1. The result has the rows, `total` (the count of every row that matches the filter), `page` and `pages`. A page after the last page returns the last page. |
 | `findProduct(id)`, `findPrice(id)`, `findCustomer(id)`, `findSubscription(id)`, `findPayment(id)`, `findRefund(id)`, `findPayout(id)` | The row with that id. Throws a `NotFoundError` when no row has the id. |
 | `findProductByVendorId(vendor, vendorId)` and the same for price, customer, subscription, payment, refund and payout | The row a vendor knows by `vendorId`, or undefined. |
 | `findCustomerByUserId(userId)` | The customer whose `userId` is that user's id, or undefined. |
@@ -456,6 +457,17 @@ routes each page and renders the template in its own layout.
 `<title>`, and `path`. The customers page links each customer's name to
 `<path>/customers/<id>`, so an app that routes the customers page also routes
 the customer page.
+
+The payments, subscriptions, customers and payouts pages each show one page
+of 25 rows. `load` reads the page's query: `q` is the search text, `status`
+is one status (a `PaymentState` on the payments page), and `page` is the
+page. The page has a form that sets `q` and `status`, the count of the rows
+that match, and the `Pagination` template of `@elements/ui` with a link to
+each page. The filter and the page are in the address, so a reload and the
+browser's back button show the same rows. The payouts page has no search.
+
+Each of these four pages writes `data.title` as its heading, so an app that
+names the page differently in its menu passes its own `title` in the data.
 
 The customer page shows one customer: the name, the email, the day the
 customer began, their subscriptions (plan, quantity, status, started, trial

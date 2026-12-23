@@ -591,3 +591,58 @@ export function recurringCents(subscription: RecurringTerms, at: Date = new Date
 
   return monthlyCents(subscription.amountCents, subscription.interval, subscription.quantity);
 }
+
+/**
+ * What a list page asks for. text keeps the rows that contain it, and ""
+ * or nothing keeps every row. page is the page, counted from 1.
+ */
+export interface ListFilter {
+  text?: string;
+  page?: number;
+}
+
+/** A filter of payments: the text is looked for in the customer, the description and the vendor's id. */
+export interface PaymentFilter extends ListFilter {
+  state?: PaymentState;
+}
+
+/** A filter of subscriptions: the text is looked for in the customer and the product. */
+export interface SubscriptionFilter extends ListFilter {
+  status?: SubscriptionStatus;
+}
+
+/** A filter of customers: the text is looked for in the email and the name. */
+export type CustomerFilter = ListFilter;
+
+/** A filter of payouts. */
+export interface PayoutFilter {
+  status?: PayoutStatus;
+  page?: number;
+}
+
+/**
+ * One page of a list. total is the count of every row that matches the
+ * filter, page is the page that was read (the last page when a later one
+ * was asked for), and pages is how many pages there are, never less than 1.
+ */
+export interface PageCount {
+  total: number;
+  page: number;
+  pages: number;
+}
+
+export interface PaymentPage extends PageCount {
+  payments: PaymentWithCustomer[];
+}
+
+export interface SubscriptionPage extends PageCount {
+  subscriptions: SubscriptionWithDetails[];
+}
+
+export interface CustomerPage extends PageCount {
+  customers: CustomerWithTotals[];
+}
+
+export interface PayoutPage extends PageCount {
+  payouts: Payout[];
+}

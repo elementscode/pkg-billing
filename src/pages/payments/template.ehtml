@@ -1,9 +1,21 @@
 import type { PaymentsData } from "./index";
+import { Empty } from "@elements/ui/empty";
+import { counted, pageUrl } from "../../format";
+import { PaymentState } from "../../models";
+import { ListFilter } from "../../templates/list-filter";
+import { ListFooter } from "../../templates/list-footer";
 import { PaymentList } from "../../templates/payment-list";
 
+const STATES = Object.values(PaymentState);
+
+/* True when the page shows a part of the payments: a search or a state was asked for. */
+function filtered(data: PaymentsData): boolean {
+  return data.text !== "" || data.state !== "";
+}
+
 /**
- * The whole content of billing's payments page. data is what the page's load
- * function returns.
+ * The whole content of billing's payments page: a filter, one page of the
+ * payments and the pages. data is what the page's load function returns.
  */
 <Payments (
   data: PaymentsData,
@@ -11,10 +23,17 @@ import { PaymentList } from "../../templates/payment-list";
   <div class="billing-payments stack is-xl">
     <header class="stack is-xs">
       <p class="eyebrow">Billing</p>
-      <h1>Payments</h1>
+      <h1>{data.title}</h1>
       <p class="lede">Every payment, with what the vendor kept and what reached the bank.</p>
     </header>
 
-    <PaymentList payments={data.payments} path={data.path} />
+    <ListFilter action={`${data.path}/payments`} text={data.text} status={data.state} statuses={STATES} />
+
+    <Empty e:if={data.total === 0 && filtered(data)} variant="outline" class="flex-none"
+           title="No payments match." description="Change the search or the status." />
+    <PaymentList e:if={data.total > 0 || !filtered(data)} payments={data.payments} path={data.path} />
+
+    <ListFooter count={counted(data.total, "payment", "payments")} page={data.page} pages={data.pages}
+                href={(page: number) => pageUrl(`${data.path}/payments`, { q: data.text, status: data.state }, page)} />
   </div>
 </Payments>

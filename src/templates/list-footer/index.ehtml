@@ -1,0 +1,18 @@
+import { Pagination } from "@elements/ui/pagination";
+
+/**
+ * The line under a list page's table: how many rows match the filter, and
+ * the pages when there is more than one. `count` is the count as it is
+ * written, such as "1,894 payments". `href` gives the address of a page.
+ */
+<ListFooter (
+  count: string,
+  page: number = 1,
+  pages: number = 1,
+  href: (page: number) => string,
+)>
+  <div class="billing-list-footer cluster justify-between">
+    <p>{count}</p>
+    <Pagination e:if={pages > 1} page={page} total={pages} href={href} />
+  </div>
+</ListFooter>
