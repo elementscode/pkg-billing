@@ -1,19 +1,25 @@
 import { Request, Response } from "@elements/app";
-import { authorize, billingOptions } from "../../configure";
+import { authorize } from "../../configure";
 import { BillingAction, MonthOfPayments, PaymentWithCustomer, RecurringRevenue } from "../../models";
 import { listPayments, monthlyRecurringRevenue, paymentsByMonth } from "../../services";
 
 /**
  * What the overview page shows. title is the page's title, for the app's
- * <title>. path is the billing path from the app's config, and the links
- * in the page start with it.
+ * <title>.
  */
 export interface OverviewData {
   title: string;
-  path: string;
   revenue: RecurringRevenue;
   months: MonthOfPayments[];
   payments: PaymentWithCustomer[];
+}
+
+/**
+ * The links of the overview page, which the app's wrapper template passes
+ * as `links`. payments is the address the app routes the payments page at.
+ */
+export interface OverviewLinks {
+  payments: string;
 }
 
 /**
@@ -28,7 +34,6 @@ export default function load(req: Request, res: Response): OverviewData {
 
   return {
     title: "Billing",
-    path: billingOptions().path,
     revenue: monthlyRecurringRevenue(),
     months: paymentsByMonth(12),
     payments: listPayments(10),

@@ -30,10 +30,13 @@ function teamPlan() {
    share the hooks that configure() sets. */
 test("billing history", () => {
   test("billingOptions is exported and returns the options with their defaults", () => {
-    configure({ path: "/money" });
+    configure();
 
-    equal(billingOptions().path, "/money");
     equal(billingOptions().currency, "USD");
+
+    configure({ currency: "EUR" });
+
+    equal(billingOptions().currency, "EUR");
   });
 
   test("a new subscription has one row of history, at its start, with its price as it is then", async () => {

@@ -1,10 +1,10 @@
-import type { PayoutsData } from "./index";
+import type { PayoutsData, PayoutsLinks } from "./index";
 import { Button } from "@elements/ui/button";
 import { NativeSelect } from "@elements/ui/native-select";
 import { PageHeader } from "@elements/ui/page-header";
 import { TableFrame } from "@elements/ui/table-frame";
 import { ToolbarForm } from "@elements/ui/toolbar";
-import { counted, pageUrl, statusOptions } from "../../format";
+import { counted, pageQuery, statusOptions } from "../../format";
 import { PayoutStatus } from "../../models";
 import { PayoutList } from "../../templates/payout-list";
 
@@ -13,27 +13,29 @@ const STATUSES = statusOptions(Object.values(PayoutStatus));
 /**
  * The whole content of billing's payouts page: a status filter, one page of
  * the payouts and the pages. data is what the page's load function returns.
+ * links gives the address of the app's own record of a payout.
  */
 <Payouts (
   data: PayoutsData,
+  links: PayoutsLinks,
 )>
   <div class="billing-payouts stack is-xl">
     <PageHeader label="Billing" title={data.title} description="Money the payment vendor sent to the bank." />
 
     <TableFrame page={data.page} pageSize={data.pageSize} total={data.total} filtered={data.status !== ""}
-                href={(page: number) => pageUrl(`${data.path}/payouts`, { status: data.status }, page)}
+                href={(page: number) => pageQuery({ status: data.status }, page)}
                 emptyTitle="No payouts yet."
                 emptyDescription="A payout appears here when the payment vendor sends money to the bank."
                 filteredTitle="No payouts match."
                 filteredDescription="Change the status.">
-      <ToolbarForm slot="toolbar" action={`${data.path}/payouts`} label="Filter payouts"
+      <ToolbarForm slot="toolbar" label="Filter payouts"
                    summary={counted(data.total, "payout", "payouts")}>
         <NativeSelect name="status" value={data.status} options={STATUSES} aria-label="Status" />
         <Button slot="actions" type="submit" variant="outline">Filter</Button>
       </ToolbarForm>
 
-      <PayoutList payouts={data.payouts} path={data.path}
-                  linksLabel={data.linksLabel ?? ""} links={data.links ?? {}} />
+      <PayoutList payouts={data.payouts} recordsLabel={data.recordsLabel ?? ""}
+                  records={data.records ?? {}} recordLink={links.record} />
     </TableFrame>
   </div>
 </Payouts>

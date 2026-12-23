@@ -25,17 +25,16 @@ vendor package such as `@elements/billing-stripe`.
 
 ```jsoc config.jsoc
 billing: {
-  path: "/b/billing",
   currency: "USD",
 },
 ```
 
-`path` is the path the app routes billing's overview page at, and every link
-in billing's pages starts with it. `currency` is the ISO 4217 code, in
-capitals, of a price or payment recorded without a currency. Both keys work
-in development with no value: `path` is `"/billing"` and `currency` is
-`"USD"` when the key is left out. Neither key needs another value in
-production.
+`currency` is the ISO 4217 code, in capitals, of a price or payment recorded
+without a currency. The key works in development with no value: `currency`
+is `"USD"` when the key is left out. The key needs no other value in
+production. Billing has no key for a path or an address: the app's
+`index.ts` routes each page, and the app's wrapper templates pass each page
+its links.
 
 ### Setup
 
@@ -135,7 +134,7 @@ function that changes a product or a price.
 ### Routes
 
 Billing has seven pages and no router. The app routes each page it shows in
-`index.ts`, under the `path` key.
+`index.ts`, at any path. The paths below are the `saas` scaffold's.
 
 ```ts index.ts
 import billingOverview from "#app/pages/billing/overview";
@@ -158,12 +157,13 @@ app.route("/b/billing/payouts", billingPayouts);
 Each route is a wrapper page of the app: a folder with two files. `index.ts`
 calls the package's `load(req, res)`, and `template.ehtml` holds `<html>`,
 the app's layout and the package's template. The customers page of the
-`saas` scaffold is below. The other six pages differ only in the page's name:
-`overview` (`Overview`, `OverviewData`), `payments` (`Payments`,
-`PaymentsData`), `subscriptions` (`Subscriptions`, `SubscriptionsData`),
-`customer` (`Customer`, `CustomerData`), `products` (`Products`,
-`ProductsData`) and `payouts` (`Payouts`, `PayoutsData`). `shellFor`,
-`Shell`, `SiteLayout`, the favicon and `style.css` are the app's own files.
+`saas` scaffold is below. The other six pages differ in the page's name and
+in the `links` the template takes: `overview` (`Overview`, `OverviewData`),
+`payments` (`Payments`, `PaymentsData`), `subscriptions` (`Subscriptions`,
+`SubscriptionsData`), `customer` (`Customer`, `CustomerData`), `products`
+(`Products`, `ProductsData`) and `payouts` (`Payouts`, `PayoutsData`).
+`shellFor`, `Shell`, `SiteLayout`, the favicon and `style.css` are the app's
+own files.
 
 ```ts app/pages/billing/customers/index.ts
 import { Request, Response } from "@elements/app";
@@ -198,11 +198,39 @@ import { SiteLayout } from "#app/shared/templates/site-layout";
   </head>
   <body>
     <SiteLayout {shell} active="customers">
-      <Customers {data} />
+      <Customers {data} links={{ customer: (id: string) => `/b/billing/customers/${id}` }} />
     </SiteLayout>
   </body>
 </html>
 ```
+
+A billing page that links to another page of the app takes the addresses in
+a required `links` attribute, so the app's wrapper template is the one file
+that says where each link of the page goes. A wrapper template that leaves
+out `links`, or one member of it, is a compile error. The type of each
+page's `links` is exported from the page's `index.ts`, as its data type is.
+
+| Page | `links` type | The wrapper template passes |
+|---|---|---|
+| `overview` | `OverviewLinks` | `links={{ payments: "/b/billing/payments" }}` |
+| `customers` | `CustomersLinks` | ``links={{ customer: (id: string) => `/b/billing/customers/${id}` }}`` |
+| `customer` | `CustomerLinks` | `links={{ customers: "/b/billing/customers" }}` |
+| `payments` | `PaymentsLinks` | ``links={{ record: (id: string) => `/b/books/entries/${id}` }}`` |
+| `payouts` | `PayoutsLinks` | ``links={{ record: (id: string) => `/b/books/entries/${id}` }}`` |
+| `subscriptions`, `products` | none | The template takes `data` alone. |
+
+`payments` in `OverviewLinks` is the address of the payments page.
+`customer` in `CustomersLinks` returns the address of the customer page for
+a customer's id. `customers` in `CustomerLinks` is the address of the
+customers page. `record` in `PaymentsLinks` and `PayoutsLinks` returns the
+address of a record of the app's own, such as a journal entry, for the
+record's id: "Templates" below has the two fields of the data that name the
+records. An app with no such records passes `record: () => ""`, and the page
+never calls it.
+
+The search, the status filter and the links to each page of a list are a
+query on the address the browser is at, such as `?q=ada&page=2`, so they
+need no path.
 
 ### Menu
 
@@ -464,7 +492,6 @@ and the config keys. The types of the call are below.
 function configure(opts?: BillingOptions, hooks?: BillingHooks): void;
 
 interface BillingOptions {
-  path?: string;     // where the app routes the overview page, "/billing" by default
   currency?: string; // the currency of a price or payment recorded without one, "USD" by default
 }
 
@@ -569,7 +596,7 @@ a promise, so write `await` in front of each call.
 | `customerFor(userId)` | The customer whose `userId` is that user's id, or null. |
 | `listSubscriptionChanges(filter?)` | The rows of `billing.subscriptionChanges`, the oldest first, as `SubscriptionChange` rows: `subscriptionId`, `occurredAt`, `status`, `amountCents`, `interval`, `currency`, `quantity`. The filter's `subscriptionId` keeps one subscription, and `from` and `until` keep the rows at or after `from` and before `until`. A subscription's status, price and quantity at a moment are its last row at or before that moment. `upsertSubscription` writes the rows, in its own transaction: one for a new subscription at its `startedAt`, and one when the status, price or quantity differs from the last row, at the input's `changedAt` or now. |
 | `changePayoutStatus(id, status)` | Changes the status of a recorded payout and returns the payout. When the status differs from the stored one, it calls `onPayoutChanged` with `{ payout, previousStatus }` in the same transaction, so an app reverses what it posted for a payout that failed, and a hook that throws leaves the status as it was. Throws a `NotFoundError` when no payout has the id. |
-| `billingOptions()` | The options `configure` was given, with their defaults: `path` and `currency`. |
+| `billingOptions()` | The options `configure` was given, with their defaults: `currency`. |
 | `listPlans()` | The plans a pricing page offers, as `PlanForSale` rows: every active price that has an interval and whose product is active, with the product's name, description and features, the lowest amount first. |
 | `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, trials, currency }`. `monthlyCents` is the sum of `recurringCents` over the subscriptions, and `subscriptions` counts the subscriptions that are paying: status `active` or `pastDue`, and `endedAt` null or in the future. A `trialing` subscription pays nothing yet, so it is in neither figure and is counted in `trials`. A `canceled` or ended subscription is in none of the three. Only subscriptions whose price is in the `currency` option are counted. |
 | `paymentsByMonth(months?, until?)` | One row per month, oldest first: `month`, `payments`, `grossCents`, `feeCents`, `netCents`, `refundedCents`. |
@@ -591,8 +618,7 @@ the net amount, and a journal entry posted from `onPaid` has all three.
 
 ## Catalog
 
-The `products` page is where a person adds what the business sells. An app
-routes the page at `<path>/products`.
+The `products` page is where a person adds what the business sells.
 
 1. Press "Add product" in the page's header. In the dialog, fill in a name,
    one sentence of description, and the features, one to a line. Press
@@ -726,23 +752,25 @@ The package has no router and no `<html>` page. Each page is one folder under
 `src/pages` with two files. `index.ts` exports the page's data type and a
 default `load(req, res)` function, which calls `authorize`, reads the rows
 and returns the data. `template.ehtml` exports one template that takes the
-data in its `data` attribute and holds the content of the page. The app
-routes each page and renders the template in its own layout.
+data in its `data` attribute, and the addresses of the pages it links to in
+its `links` attribute, and holds the content of the page. The app routes
+each page and renders the template in its own layout. The route in the table
+is the `saas` scaffold's, and an app can route a page at any path.
 
-| Page folder | Tag | Data type | Route in the app | What `load` checks |
-|---|---|---|---|---|
-| `overview` | `<Overview>` | `OverviewData` | `<path>` | `authorize(BillingAction.Read)` |
-| `payments` | `<Payments>` | `PaymentsData` | `<path>/payments` | `authorize(BillingAction.Read)` |
-| `subscriptions` | `<Subscriptions>` | `SubscriptionsData` | `<path>/subscriptions` | `authorize(BillingAction.Read)` |
-| `customers` | `<Customers>` | `CustomersData` | `<path>/customers` | `authorize(BillingAction.Read)` |
-| `customer` | `<Customer>` | `CustomerData` | `<path>/customers/:id` | `authorize(BillingAction.Read)`, then throws a `NotFoundError` when no customer has the id in `req.params.id` |
-| `products` | `<Products>` | `ProductsData` | `<path>/products` | `authorize(BillingAction.Read)`. `canManage` in the data is whether `authorize(BillingAction.ManageCatalog)` allowed the session. |
-| `payouts` | `<Payouts>` | `PayoutsData` | `<path>/payouts` | `authorize(BillingAction.Read)` |
+| Page folder | Tag | Data type | Links type | Route in the app | What `load` checks |
+|---|---|---|---|---|---|
+| `overview` | `<Overview>` | `OverviewData` | `OverviewLinks` | `/b/billing` | `authorize(BillingAction.Read)` |
+| `payments` | `<Payments>` | `PaymentsData` | `PaymentsLinks` | `/b/billing/payments` | `authorize(BillingAction.Read)` |
+| `subscriptions` | `<Subscriptions>` | `SubscriptionsData` | none | `/b/billing/subscriptions` | `authorize(BillingAction.Read)` |
+| `customers` | `<Customers>` | `CustomersData` | `CustomersLinks` | `/b/billing/customers` | `authorize(BillingAction.Read)` |
+| `customer` | `<Customer>` | `CustomerData` | `CustomerLinks` | `/b/billing/customers/:id` | `authorize(BillingAction.Read)`, then throws a `NotFoundError` when no customer has the id in `req.params.id` |
+| `products` | `<Products>` | `ProductsData` | none | `/b/billing/products` | `authorize(BillingAction.Read)`. `canManage` in the data is whether `authorize(BillingAction.ManageCatalog)` allowed the session. |
+| `payouts` | `<Payouts>` | `PayoutsData` | `PayoutsLinks` | `/b/billing/payouts` | `authorize(BillingAction.Read)` |
 
-`<path>` is the `path` option. Every data type has `title`, for the app's
-`<title>`, and `path`. The customers page links each customer's name to
-`<path>/customers/<id>`, so an app that routes the customers page also routes
-the customer page.
+Every data type has `title`, for the app's `<title>`. The customers page
+links each customer's name to the address `links.customer` returns for the
+customer's id, so an app that routes the customers page also routes the
+customer page with an `:id` segment.
 
 The payments, subscriptions, customers and payouts pages each show one page
 of 25 rows. `load` reads the page's query: `q` is the search text, `status`
@@ -780,10 +808,16 @@ The page templates are built from smaller templates, each exported as
 An app can link each row of the payments page and the payouts page to a
 record of its own, such as the journal entry the app posted for the row.
 The app's route sets two fields on the data `load` returned before it
-passes the data to the template: `linksLabel`, the heading of the column,
-and `links`, a `RowLink` (`{ href, text }`) for each row by the row's id.
-`PaymentList` and `PayoutList` take the same two as attributes. With no
-`linksLabel` the table has no such column.
+passes the data to the template: `recordsLabel`, the heading of the column,
+and `records`, a `RowRecord` (`{ id, text }`) for each row by the row's id.
+`id` is the id of the app's record and `text` is what the link reads. The
+address of the link is what `record` of the page's `links` returns for that
+`id`. `PaymentList` and `PayoutList` take `recordsLabel` and `records` as
+attributes, and the function as `recordLink`. With no `recordsLabel` the
+table has no such column.
+
+`CustomerList` takes a required `customerLink` attribute, a function that
+returns the address of a customer's page for the customer's id.
 
 `SubscriptionList` writes a quantity other than 1 before the price, as in
 `2 × $50.00 per month`, and writes the day a trial ends after the status of

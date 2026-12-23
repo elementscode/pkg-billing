@@ -13,19 +13,24 @@ import { customerSince, findCustomer, listCustomerActivity, listSubscriptions } 
 /**
  * What the customer page shows: one customer, when they began, their
  * subscriptions, every payment and refund the newest first, and what they
- * have paid in all. title is the page's title, for the app's <title>. path
- * is the billing path from the app's config, and the links in the page
- * start with it.
+ * have paid in all. title is the page's title, for the app's <title>.
  */
 export interface CustomerData {
   title: string;
-  path: string;
   currency: string;
   customer: Customer;
   since: Date;
   subscriptions: SubscriptionWithDetails[];
   activity: CustomerActivity[];
   lifetime: CustomerLifetime;
+}
+
+/**
+ * The links of the customer page, which the app's wrapper template passes
+ * as `links`. customers is the address the app routes the customers page at.
+ */
+export interface CustomerLinks {
+  customers: string;
 }
 
 /* The shape of a row id. Any other text in the path names no customer, and
@@ -49,8 +54,8 @@ export function lifetimeOf(activity: CustomerActivity[]): CustomerLifetime {
 }
 
 /**
- * Loads the customer page for the customer whose id is `req.params.id`. An
- * app routes it at `<path>/customers/:id`. It throws a NotFoundError when no
+ * Loads the customer page for the customer whose id is `req.params.id`, so
+ * the app's route for it has an `:id` segment. It throws a NotFoundError when no
  * customer has the id. It has a route's signature, so an app's route passes
  * its own req and res.
  *
@@ -70,7 +75,6 @@ export default function load(req: Request, res: Response): CustomerData {
 
   return {
     title: customer.name || customer.email || "Customer",
-    path: billingOptions().path,
     currency: activity[0]?.currency ?? billingOptions().currency,
     customer,
     since: customerSince(id),

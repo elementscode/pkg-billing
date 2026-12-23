@@ -204,12 +204,13 @@ export interface CustomerActivity {
 }
 
 /**
- * A link an app gives one row of a list, to a record of its own that the
- * row belongs with, such as the row's journal entry. text is what the link
- * reads.
+ * A record of the app's own that one row of a list belongs with, such as
+ * the row's journal entry. id is the record's id, which the page gives to
+ * the `record` function of its `links` to get the record's address. text is
+ * what the link reads.
  */
-export interface RowLink {
-  href: string;
+export interface RowRecord {
+  id: string;
   text: string;
 }
 

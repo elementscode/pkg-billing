@@ -5,13 +5,14 @@ import { CustomerWithTotals } from "../../models";
 
 /**
  * Customers as a table: the email, the name, the number of their payments
- * and what they have paid. The name links to the customer's own page at
- * `<path>/customers/<id>`. `currency` is the currency the sum is written in.
+ * and what they have paid. The name links to the customer's own page, at
+ * the address `customerLink` returns for the customer's id. `currency` is
+ * the currency the sum is written in.
  */
 <CustomerList (
   customers: CustomerWithTotals[],
+  customerLink: (id: string) => string,
   currency: string = "USD",
-  path: string = "/billing",
 )>
   <Empty e:if={customers.length === 0} variant="outline" class="flex-none"
          title="No customers yet." description="A customer appears here with their first checkout." />
@@ -29,7 +30,7 @@ import { CustomerWithTotals } from "../../models";
         <tr e:for={customer of customers}>
           <TableCell>{customer.email ?? ""}</TableCell>
           <TableCell>
-            <a href={`${path}/customers/${customer.id}`}>{customer.name || customer.email || "Customer"}</a>
+            <a href={customerLink(customer.id)}>{customer.name || customer.email || "Customer"}</a>
           </TableCell>
           <TableCell align="end">{customer.payments}</TableCell>
           <TableCell align="end">{money(customer.grossCents, currency)}</TableCell>

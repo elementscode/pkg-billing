@@ -1,11 +1,11 @@
-import type { PaymentsData } from "./index";
+import type { PaymentsData, PaymentsLinks } from "./index";
 import { Button } from "@elements/ui/button";
 import { Input } from "@elements/ui/input";
 import { NativeSelect } from "@elements/ui/native-select";
 import { PageHeader } from "@elements/ui/page-header";
 import { TableFrame } from "@elements/ui/table-frame";
 import { ToolbarForm } from "@elements/ui/toolbar";
-import { counted, pageUrl, statusOptions } from "../../format";
+import { counted, pageQuery, statusOptions } from "../../format";
 import { PaymentState } from "../../models";
 import { PaymentList } from "../../templates/payment-list";
 
@@ -19,29 +19,31 @@ function filtered(data: PaymentsData): boolean {
 /**
  * The whole content of billing's payments page: a filter, one page of the
  * payments and the pages. data is what the page's load function returns.
+ * links gives the address of the app's own record of a payment.
  */
 <Payments (
   data: PaymentsData,
+  links: PaymentsLinks,
 )>
   <div class="billing-payments stack is-xl">
     <PageHeader label="Billing" title={data.title}
                 description="Every payment, with what the vendor kept and what reached the bank." />
 
     <TableFrame page={data.page} pageSize={data.pageSize} total={data.total} filtered={filtered(data)}
-                href={(page: number) => pageUrl(`${data.path}/payments`, { q: data.text, status: data.state }, page)}
+                href={(page: number) => pageQuery({ q: data.text, status: data.state }, page)}
                 emptyTitle="No payments yet."
                 emptyDescription="A payment appears here when the payment vendor reports it."
                 filteredTitle="No payments match."
                 filteredDescription="Change the search or the status.">
-      <ToolbarForm slot="toolbar" action={`${data.path}/payments`} label="Filter payments"
+      <ToolbarForm slot="toolbar" label="Filter payments"
                    summary={counted(data.total, "payment", "payments")}>
         <Input slot="search" type="search" name="q" value={data.text} aria-label="Search payments" />
         <NativeSelect name="status" value={data.state} options={STATES} aria-label="Status" />
         <Button slot="actions" type="submit" variant="outline">Filter</Button>
       </ToolbarForm>
 
-      <PaymentList payments={data.payments} path={data.path}
-                   linksLabel={data.linksLabel ?? ""} links={data.links ?? {}} />
+      <PaymentList payments={data.payments} recordsLabel={data.recordsLabel ?? ""}
+                   records={data.records ?? {}} recordLink={links.record} />
     </TableFrame>
   </div>
 </Payments>

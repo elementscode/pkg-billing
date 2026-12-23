@@ -1,20 +1,18 @@
 import { Request, Response } from "@elements/app";
-import { authorize, billingOptions } from "../../configure";
+import { authorize } from "../../configure";
 import { BillingAction, SubscriptionStatus, SubscriptionWithDetails } from "../../models";
 import { queryMember, queryPage, queryValue } from "../../query";
 import { pageSubscriptions } from "../../services";
 
 /**
  * What the subscriptions page shows. title is the page's title, for the app's
- * <title>. path is the billing path from the app's config, and the links
- * in the page start with it. text and status are the filter that was asked
+ * <title>. text and status are the filter that was asked
  * for, and status is "" for every status. subscriptions is one page of the
  * subscriptions that match, total is the count of all that match, and page
  * and pages say which page it is.
  */
 export interface SubscriptionsData {
   title: string;
-  path: string;
   text: string;
   status: SubscriptionStatus | "";
   subscriptions: SubscriptionWithDetails[];
@@ -40,7 +38,6 @@ export default function load(req: Request, res: Response): SubscriptionsData {
 
   return {
     title: "Subscriptions",
-    path: billingOptions().path,
     text,
     status: status ?? "",
     ...pageSubscriptions({ text, status, page: queryPage(req) }),

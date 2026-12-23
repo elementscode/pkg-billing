@@ -1,4 +1,4 @@
-import type { CustomerData } from "./index";
+import type { CustomerData, CustomerLinks } from "./index";
 import { PageHeader } from "@elements/ui/page-header";
 import { day } from "../../format";
 import { CustomerActivityList } from "../../templates/customer-activity";
@@ -20,14 +20,16 @@ function lede(data: CustomerData): string {
 
 /**
  * The whole content of billing's customer page. data is what the page's
- * load function returns.
+ * load function returns. links is the address of the customers page in the
+ * app.
  */
 <Customer (
   data: CustomerData,
+  links: CustomerLinks,
 )>
   <div class="billing-customer stack is-xl">
     <PageHeader title={data.title} description={lede(data)}
-                backHref={`${data.path}/customers`} backText="Customers" />
+                backHref={links.customers} backText="Customers" />
 
     <CustomerLifetimeSummary lifetime={data.lifetime} currency={data.currency} />
 

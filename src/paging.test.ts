@@ -254,7 +254,7 @@ test("billing paging", () => {
   });
 
   test("a list page's load reads the search, the status and the page from the query", async () => {
-    configure({ path: "/money" }, { authorize: () => true });
+    configure({}, { authorize: () => true });
     await sixtyPayments();
 
     const data = loadPayments(asking({ q: ` ${MARK} `, status: "succeeded", page: "2" }), RES);
@@ -266,20 +266,24 @@ test("billing paging", () => {
     equal(data.pages, 2);
     equal(data.payments.length, 15);
 
-    const page = new PaymentsPage({ data }).toHtml();
+    const links = { record: (id: string) => `/books/entries/${id}` };
+    const page = new PaymentsPage({ data, links }).toHtml();
 
-    equal(page.includes(`/money/payments?q=${MARK}&amp;status=succeeded&amp;page=1`), true);
+    // A page of the list is a query on the address the browser is at.
+    equal(page.includes(`href='?q=${MARK}&amp;status=succeeded&amp;page=1'`), true);
     equal(page.includes("40 payments"), true);
     equal(page.includes("/books/entries/"), false);
 
-    // An app that links each payment to a record of its own sets the column's heading and the links.
+    // An app that links each payment to a record of its own sets the column's heading and the records.
     const first = data.payments[0].id;
     const linked = new PaymentsPage({
-      data: { ...data, linksLabel: "Entry", links: { [first]: { href: `/books/entries/${first}`, text: "E-0001" } } },
+      data: { ...data, recordsLabel: "Entry", records: { [first]: { id: "entry-1", text: "E-0001" } } },
+      links,
     }).toHtml();
 
     equal(linked.includes(">Entry<"), true);
-    equal(linked.includes(`href='/books/entries/${first}'`), true);
+    equal(linked.includes("href='/books/entries/entry-1'"), true);
+    equal(linked.includes(">E-0001<"), true);
     equal(linked.split("/books/entries/").length, 2);
 
     // A status no payment has is every status, and a page that is not a number is the first.
@@ -294,7 +298,10 @@ test("billing paging", () => {
     configure({}, { authorize: () => true });
     await sixtyPayments();
 
-    const none = new PaymentsPage({ data: loadPayments(asking({ q: "no such payment anywhere" }), RES) }).toHtml();
+    const none = new PaymentsPage({
+      data: loadPayments(asking({ q: "no such payment anywhere" }), RES),
+      links: { record: () => "" },
+    }).toHtml();
 
     equal(none.includes("No payments match."), true);
     equal(none.includes("0 payments"), true);

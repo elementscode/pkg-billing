@@ -35,7 +35,6 @@ function trialEnds(subscription: SubscriptionWithDetails): string {
  */
 <SubscriptionList (
   subscriptions: SubscriptionWithDetails[],
-  path: string = "/billing",
 )>
   <Empty e:if={subscriptions.length === 0} variant="outline" class="flex-none"
          title="No subscriptions yet." description="A subscription appears here when a customer starts one." />

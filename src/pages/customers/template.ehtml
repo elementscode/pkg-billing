@@ -1,35 +1,37 @@
-import type { CustomersData } from "./index";
+import type { CustomersData, CustomersLinks } from "./index";
 import { Button } from "@elements/ui/button";
 import { Input } from "@elements/ui/input";
 import { PageHeader } from "@elements/ui/page-header";
 import { TableFrame } from "@elements/ui/table-frame";
 import { ToolbarForm } from "@elements/ui/toolbar";
-import { counted, pageUrl } from "../../format";
+import { counted, pageQuery } from "../../format";
 import { CustomerList } from "../../templates/customer-list";
 
 /**
  * The whole content of billing's customers page: a search, one page of the
  * customers and the pages. data is what the page's load function returns.
+ * links gives the address of each customer's page in the app.
  */
 <Customers (
   data: CustomersData,
+  links: CustomersLinks,
 )>
   <div class="billing-customers stack is-xl">
     <PageHeader label="Billing" title={data.title} description="Every customer, with what they have paid." />
 
     <TableFrame page={data.page} pageSize={data.pageSize} total={data.total} filtered={data.text !== ""}
-                href={(page: number) => pageUrl(`${data.path}/customers`, { q: data.text }, page)}
+                href={(page: number) => pageQuery({ q: data.text }, page)}
                 emptyTitle="No customers yet."
                 emptyDescription="A customer appears here with their first checkout."
                 filteredTitle="No customers match."
                 filteredDescription="Change the search.">
-      <ToolbarForm slot="toolbar" action={`${data.path}/customers`} label="Filter customers"
+      <ToolbarForm slot="toolbar" label="Filter customers"
                    summary={counted(data.total, "customer", "customers")}>
         <Input slot="search" type="search" name="q" value={data.text} aria-label="Search customers" />
         <Button slot="actions" type="submit" variant="outline">Filter</Button>
       </ToolbarForm>
 
-      <CustomerList customers={data.customers} currency={data.currency} path={data.path} />
+      <CustomerList customers={data.customers} currency={data.currency} customerLink={links.customer} />
     </TableFrame>
   </div>
 </Customers>

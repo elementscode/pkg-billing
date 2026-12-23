@@ -103,11 +103,11 @@ export function counted(total: number, one: string, many: string): string {
 }
 
 /**
- * The address of one page of a list: the list's address with the filter
- * that is showing and the page in its query. A filter value of "" is left
- * out.
+ * The link to one page of a list: a query with the filter that is showing
+ * and the page, such as `?q=ada&page=2`. It names no path, so the browser
+ * keeps the address of the page it is on. A filter value of "" is left out.
  */
-export function pageUrl(address: string, filter: Record<string, string>, page: number): string {
+export function pageQuery(filter: Record<string, string>, page: number): string {
   const query = new URLSearchParams();
 
   for (const name of Object.keys(filter)) {
@@ -118,5 +118,5 @@ export function pageUrl(address: string, filter: Record<string, string>, page: n
 
   query.set("page", String(page));
 
-  return `${address}?${query.toString()}`;
+  return `?${query.toString()}`;
 }

@@ -5,7 +5,7 @@ import { NativeSelect } from "@elements/ui/native-select";
 import { PageHeader } from "@elements/ui/page-header";
 import { TableFrame } from "@elements/ui/table-frame";
 import { ToolbarForm } from "@elements/ui/toolbar";
-import { counted, pageUrl, statusOptions } from "../../format";
+import { counted, pageQuery, statusOptions } from "../../format";
 import { SubscriptionStatus } from "../../models";
 import { SubscriptionList } from "../../templates/subscription-list";
 
@@ -16,9 +16,9 @@ function filtered(data: SubscriptionsData): boolean {
   return data.text !== "" || data.status !== "";
 }
 
-/* The address of a page of the list, with the filter that is showing. */
+/* The link to a page of the list, with the filter that is showing. */
 function pageOf(data: SubscriptionsData, page: number): string {
-  return pageUrl(`${data.path}/subscriptions`, { q: data.text, status: data.status }, page);
+  return pageQuery({ q: data.text, status: data.status }, page);
 }
 
 /**
@@ -39,14 +39,14 @@ function pageOf(data: SubscriptionsData, page: number): string {
                 emptyDescription="A subscription appears here when a customer starts one."
                 filteredTitle="No subscriptions match."
                 filteredDescription="Change the search or the status.">
-      <ToolbarForm slot="toolbar" action={`${data.path}/subscriptions`} label="Filter subscriptions"
+      <ToolbarForm slot="toolbar" label="Filter subscriptions"
                    summary={counted(data.total, "subscription", "subscriptions")}>
         <Input slot="search" type="search" name="q" value={data.text} aria-label="Search subscriptions" />
         <NativeSelect name="status" value={data.status} options={STATUSES} aria-label="Status" />
         <Button slot="actions" type="submit" variant="outline">Filter</Button>
       </ToolbarForm>
 
-      <SubscriptionList subscriptions={data.subscriptions} path={data.path} />
+      <SubscriptionList subscriptions={data.subscriptions} />
     </TableFrame>
   </div>
 </Subscriptions>

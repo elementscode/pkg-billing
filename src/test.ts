@@ -59,6 +59,9 @@ import { Subscriptions as SubscriptionsPage } from "./pages/subscriptions/templa
 const REQ = {} as Request;
 const RES = {} as Response;
 
+/* The overview page's links, as an app's wrapper template passes them. */
+const OVERVIEW_LINKS = { payments: "/app/all-payments" };
+
 /** A request for the customer page of one customer. */
 function customerRequest(id: string): Request {
   return { params: { id } } as unknown as Request;
@@ -324,7 +327,7 @@ test("billing", () => {
   });
 
   test("recurring revenue leaves out a trialing, a canceled and an ended subscription, and counts the trial on its own", async () => {
-    configure({ path: "/money" }, { authorize: () => true });
+    configure({}, { authorize: () => true });
 
     const product = upsertProduct({ name: "Team" });
     const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
@@ -342,7 +345,7 @@ test("billing", () => {
     equal(monthlyRecurringRevenue().subscriptions, 2);
     equal(monthlyRecurringRevenue().trials, 0);
 
-    const none = new OverviewPage({ data: loadOverview(REQ, RES) }).toHtml();
+    const none = new OverviewPage({ data: loadOverview(REQ, RES), links: OVERVIEW_LINKS }).toHtml();
 
     equal(none.includes("2 paying subscriptions"), true);
     equal(none.includes("running"), false);
@@ -385,7 +388,7 @@ test("billing", () => {
     equal(monthlyRecurringRevenue().monthlyCents, 20000);
     equal(monthlyRecurringRevenue().subscriptions, 3);
 
-    const page = new OverviewPage({ data: loadOverview(REQ, RES) }).toHtml();
+    const page = new OverviewPage({ data: loadOverview(REQ, RES), links: OVERVIEW_LINKS }).toHtml();
 
     equal(page.includes("$200.00"), true);
     equal(page.includes("3 paying subscriptions"), true);
@@ -854,8 +857,8 @@ test("billing", () => {
     equal(await refused(() => loadOverview(REQ, RES)), false);
   });
 
-  test("the overview page shows recurring revenue and links under the mount path", async () => {
-    configure({ path: "/money" }, { authorize: () => true });
+  test("the overview page shows recurring revenue and links to the payments page the app names", async () => {
+    configure({}, { authorize: () => true });
 
     const product = upsertProduct({ name: "Team" });
     const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
@@ -864,11 +867,11 @@ test("billing", () => {
     await upsertSubscription({ customerId: ada.id, priceId: price.id, status: SubscriptionStatus.Active });
     await recordPayment({ ...PAID, customerId: ada.id });
 
-    const page = new OverviewPage({ data: loadOverview(REQ, RES) }).toHtml();
+    const page = new OverviewPage({ data: loadOverview(REQ, RES), links: OVERVIEW_LINKS }).toHtml();
 
     equal(page.includes("$50.00"), true);
     equal(page.includes("1 paying subscription"), true);
-    equal(page.includes("href='/money/payments'"), true);
+    equal(page.includes("href='/app/all-payments'"), true);
     equal(page.includes("ada@example.com"), true);
   });
 
@@ -877,7 +880,7 @@ test("billing", () => {
 
     await recordPayment(PAID);
 
-    const page = new PaymentsPage({ data: loadPayments(REQ, RES) }).toHtml();
+    const page = new PaymentsPage({ data: loadPayments(REQ, RES), links: { record: () => "" } }).toHtml();
 
     equal(page.includes("$50.00"), true);
     equal(page.includes("$1.75"), true);
@@ -898,17 +901,20 @@ test("billing", () => {
     equal(page.includes("$480.00 per year"), true);
   });
 
-  test("the customers page links each customer's name to their page under the mount path", () => {
-    configure({ path: "/money" }, { authorize: () => true });
+  test("the customers page links each customer's name to the address the app gives for their id", () => {
+    configure({}, { authorize: () => true });
 
     const ada = upsertCustomer({ email: "ada@example.com", name: "Ada" });
-    const page = new CustomersPage({ data: loadCustomers(REQ, RES) }).toHtml();
+    const page = new CustomersPage({
+      data: loadCustomers(REQ, RES),
+      links: { customer: (id) => `/app/people/${id}` },
+    }).toHtml();
 
-    equal(page.includes(`href='/money/customers/${ada.id}'`), true);
+    equal(page.includes(`href='/app/people/${ada.id}'`), true);
   });
 
   test("the customer page's load returns the subscriptions, the payments and refunds newest first, and the totals", async () => {
-    configure({ path: "/money" }, { authorize: () => true });
+    configure({}, { authorize: () => true });
 
     const product = upsertProduct({ name: "Team" });
     const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
@@ -946,7 +952,6 @@ test("billing", () => {
     const data = loadCustomer(customerRequest(ada.id), RES);
 
     equal(data.title, "Ada");
-    equal(data.path, "/money");
     equal(data.customer.email, "ada@example.com");
     equal(data.since.toISOString(), "2026-10-20T00:00:00.000Z");
     equal(data.subscriptions.length, 1);
@@ -961,7 +966,7 @@ test("billing", () => {
     equal(data.activity[1].netCents, -1930);
     equal(data.lifetime, { paidCents: 10000, refundedCents: 2000, keptCents: 8000 });
 
-    const page = new CustomerPage({ data }).toHtml();
+    const page = new CustomerPage({ data, links: { customers: "/app/people" } }).toHtml();
 
     equal(page.includes("Customer since Oct 20, 2026"), true);
     equal(page.includes("Team, $50.00 per month"), true);
@@ -969,7 +974,7 @@ test("billing", () => {
     equal(page.includes("$100.00"), true);
     equal(page.includes("$80.00"), true);
     equal(page.includes("-$19.30"), true);
-    equal(page.includes("href='/money/customers'"), true);
+    equal(page.includes("href='/app/people'"), true);
   });
 
   test("the customer page's load of a customer with nothing shows empty lists and zero totals", () => {

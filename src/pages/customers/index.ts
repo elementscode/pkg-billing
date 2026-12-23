@@ -6,14 +6,12 @@ import { pageCustomers } from "../../services";
 
 /**
  * What the customers page shows. title is the page's title, for the app's
- * <title>. path is the billing path from the app's config, and the links
- * in the page start with it. text is the search that was asked for.
+ * <title>. text is the search that was asked for.
  * customers is one page of the customers that match, total is the count of
  * all that match, and page and pages say which page it is.
  */
 export interface CustomersData {
   title: string;
-  path: string;
   currency: string;
   text: string;
   customers: CustomerWithTotals[];
@@ -21,6 +19,15 @@ export interface CustomersData {
   page: number;
   pages: number;
   pageSize: number;
+}
+
+/**
+ * The links of the customers page, which the app's wrapper template passes
+ * as `links`. customer returns the address the app routes the customer page
+ * at for the customer with the id.
+ */
+export interface CustomersLinks {
+  customer: (id: string) => string;
 }
 
 /**
@@ -38,7 +45,6 @@ export default function load(req: Request, res: Response): CustomersData {
 
   return {
     title: "Customers",
-    path: billingOptions().path,
     currency: billingOptions().currency,
     text,
     ...pageCustomers({ text, page: queryPage(req) }),
