@@ -882,38 +882,6 @@ export function findSubscriptionByVendorId(vendor: string, vendorId: string): Su
   `.first();
 }
 
-/**
- * The subscription of one of the app's users, by the user's id, or
- * undefined when the user has none. A subscription that is being paid comes before one that has
- * ended, and a newer one before an older one.
- *
- * @server
- */
-export function subscriptionOf(userId: string): Subscription | undefined {
-  return db.query<Subscription>`
-    select
-      s.id,
-      s.customerId,
-      s.priceId,
-      s.status,
-      s.startedAt,
-      s.trialEndsAt,
-      s.currentPeriodEndsAt,
-      s.canceledAt,
-      s.endedAt,
-      s.quantity,
-      s.vendor,
-      s.vendorId
-    from billing.subscriptions s
-    join billing.customers c on c.id = s.customerId
-    where c.userId = ${userId}
-    order by
-      (s.status in (${RUNNING})) desc,
-      s.id desc
-    limit 1
-  `.first();
-}
-
 function sameTime(a: Date | null, b: Date | null): boolean {
   return (a ? a.getTime() : 0) === (b ? b.getTime() : 0);
 }
@@ -1384,15 +1352,6 @@ export function listRefunds(paymentId?: string): Refund[] {
   `.all();
 }
 
-/** @server */
-export function findRefund(id: string): Refund {
-  return db.query<Refund>`
-    select ${REFUND}
-    from billing.refunds
-    where id = ${id}
-  `.firstOrThrow(new NotFoundError("No refund has that id."));
-}
-
 /**
  * The refund a vendor knows by vendorId, or undefined.
  *
@@ -1512,15 +1471,6 @@ export function pagePayouts(filter: PayoutFilter = {}): PayoutPage {
   `.all();
 
   return { payouts, ...count };
-}
-
-/** @server */
-export function findPayout(id: string): Payout {
-  return db.query<Payout>`
-    select ${PAYOUT}
-    from billing.payouts
-    where id = ${id}
-  `.firstOrThrow(new NotFoundError("No payout has that id."));
 }
 
 /**

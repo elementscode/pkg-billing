@@ -36,7 +36,6 @@ import {
   recordPayout,
   recordRefund,
   startCheckout,
-  subscriptionOf,
   upsertCustomer,
   upsertPrice,
   upsertProduct,
@@ -214,8 +213,6 @@ test("billing", () => {
     equal(changes.length, 2);
     equal(monthlyRecurringRevenue().monthlyCents, 9000);
     equal(monthlyRecurringRevenue().subscriptions, 2);
-    equal(subscriptionOf(U1)?.status, SubscriptionStatus.Active);
-    equal(subscriptionOf(NOBODY), undefined);
 
     await upsertSubscription({ ...sub, status: SubscriptionStatus.Canceled, canceledAt: new Date("2026-12-01T00:00:00Z") });
 
@@ -251,7 +248,6 @@ test("billing", () => {
       saved,
       findSubscription(saved.id),
       findSubscriptionByVendorId("testpay", "sub_1"),
-      subscriptionOf(U1),
       listSubscriptions()[0],
     ];
 
