@@ -14,7 +14,8 @@ migration in `src/migrations/` when the app installs the package.
 
 | Table | Columns besides `id`, `createdAt` and `updatedAt` |
 |---|---|
-| `billing.products` | `name`, `active`, `vendor`, `vendorId`. |
+| `billing.products` | `name`, `description` (null when none was written), `active`, `vendor`, `vendorId`. |
+| `billing.productFeatures` | One row per line of a product's feature list: `productId`, `position`, `text`. The rows of a product are deleted with the product. |
 | `billing.prices` | `productId`, `amountCents`, `currency`, `interval` (`billing.priceInterval`, null for a price paid once), `active`, `vendor`, `vendorId`. |
 | `billing.customers` | `email`, `name`, `userId` (`uuid`), `vendor`, `vendorId`. |
 | `billing.subscriptions` | `customerId`, `priceId`, `status` (`billing.subscriptionStatus`), `startedAt`, `trialEndsAt`, `currentPeriodEndsAt`, `canceledAt`, `endedAt`, `quantity`, `vendor`, `vendorId`. |
@@ -179,8 +180,15 @@ interface BillingHooks {
   onRefunded?: (refund: Refund, payment: Payment) => void | Promise<void>;
   onPayout?: (payout: Payout) => void | Promise<void>;
   onSubscriptionChanged?: (subscription: Subscription) => void | Promise<void>;
+  onPlanChanged?: (change: PlanChange) => unknown;
   authorize?: (action: BillingAction) => unknown;
   checkout?: (request: CheckoutRequest) => Promise<string>;
+}
+
+interface PlanChange {
+  userId: string;
+  previous: Plan | null; // the plan the user had, null when they had none
+  current: Plan | null;  // the plan the user has now, null when they have none
 }
 
 interface CheckoutRequest {
@@ -188,6 +196,7 @@ interface CheckoutRequest {
   product: Product;
   customer: Customer;
   quantity?: number;
+  trialDays?: number;
   successUrl?: string;
   cancelUrl?: string;
 }
@@ -201,6 +210,13 @@ interface CheckoutRequest {
 - `onSubscriptionChanged` is called when a subscription is added, and when the
   status, the price, the quantity, `startedAt`, `trialEndsAt`,
   `currentPeriodEndsAt`, `canceledAt` or `endedAt` of a subscription changes.
+- `onPlanChanged` is called when the result of `currentPlan(userId)` changes
+  for a user: a subscription started, its price, quantity, status or dates
+  changed, the user asked to cancel, the subscription became `unpaid`,
+  `paused` or `canceled`, or it ended. It is also called when `upsertCustomer`
+  gives a `userId` to a customer who has a running subscription. It is not
+  called for a customer whose `userId` is null. "Deliver Your Product" below
+  has an example.
 - Billing calls each `on` hook inside the `db.tx()` that writes the row. The
   rows a hook writes commit with billing's row. When a hook throws, billing's
   row and the hook's rows are rolled back, and the error reaches the caller.
@@ -235,20 +251,23 @@ data type of a page is exported from that page, as in
 ## Functions
 
 Every function has the `@server` build tag. `recordPayment`, `recordRefund`,
-`recordPayout`, `upsertSubscription` and `startCheckout` return a promise, so
-write `await` in front of each call.
+`recordPayout`, `upsertSubscription`, `startCheckout` and `currentPlan` return
+a promise, so write `await` in front of each call.
 
 | Function | Result |
 |---|---|
-| `upsertProduct(input)` | Adds a product, or changes the product with the same `id` or the same `vendor` and `vendorId`. The input has no `kind`. Returns the product. |
+| `upsertProduct(input)` | Adds a product, or changes the product with the same `id` or the same `vendor` and `vendorId`. The input has no `kind`. `description` and `features` are optional: one left out keeps what the row has, a `description` of null clears it, and `features` replaces the list. Returns the product. |
 | `upsertPrice(input)` | Adds or changes a price, found the same way. Returns the price. |
-| `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. A field left out keeps its value. Returns the customer. |
-| `upsertSubscription(input)` | Adds or changes a subscription and calls `onSubscriptionChanged` when the subscription is new or changed. `customerId` and `status` are required. `status` is a `SubscriptionStatus`. `priceId`, `startedAt`, `trialEndsAt`, `currentPeriodEndsAt`, `canceledAt`, `endedAt` and `quantity` are optional: one left out keeps the value the row has, and on a new row is null, with `startedAt` now and `quantity` 1. A date other than `startedAt` passed as null is cleared. Returns the subscription. |
+| `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. A field left out keeps its value. Calls `onPlanChanged` when the `userId` it sets gives a user a plan. Returns the customer. |
+| `upsertSubscription(input)` | Adds or changes a subscription, calls `onSubscriptionChanged` when the subscription is new or changed, and calls `onPlanChanged` when the plan of the customer's user changed. `customerId` and `status` are required. `status` is a `SubscriptionStatus`. `priceId`, `startedAt`, `trialEndsAt`, `currentPeriodEndsAt`, `canceledAt`, `endedAt` and `quantity` are optional: one left out keeps the value the row has, and on a new row is null, with `startedAt` now and `quantity` 1. A date other than `startedAt` passed as null is cleared. Returns the subscription. |
 | `recordPayment(input)` | Records a payment once per `vendor` and `vendorId` and calls `onPaid`. The input has no `netCents`. With a `subscriptionId` and no `customerId`, the payment takes the subscription's customer. Returns `{ record, isNew }`. |
 | `recordRefund(input)` | Records a refund once and calls `onRefunded` with the refund and the payment, which has the new `refundedCents` and `state`. `amountCents` is more than zero. Returns `{ record, isNew }`. |
 | `recordPayout(input)` | Records a payout once and calls `onPayout`. `status` is a `PayoutStatus`, `PayoutStatus.Paid` when left out. Returns `{ record, isNew }`. |
 | `recordEvent(vendor, vendorId, kind)` | Marks a vendor event as handled. Returns true the first time and false after that. |
 | `startCheckout(priceId, buyer, urls?)` | Makes the buyer a customer and returns the URL from the `checkout` hook. |
+| `currentPlan(userId)` | The plan of the user with that id: their running subscription with its product and price, as a `Plan`, or null. A subscription is running when its status is `trialing`, `active` or `pastDue` and `endedAt` is null or in the future. When a user has two, the one that started last is the plan. |
+| `customerFor(userId)` | The customer whose `userId` is that user's id, or null. |
+| `listPlans()` | The plans a pricing page offers, as `PlanForSale` rows: every active price that has an interval and whose product is active, with the product's name, description and features, the lowest amount first. |
 | `subscriptionOf(userId)` | The subscription of the customer with that `userId`, or undefined. A subscription whose status is `active`, `trialing` or `pastDue` is returned before any other. |
 | `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, trials, currency }`. `monthlyCents` is the sum of `recurringCents` over the subscriptions, and `subscriptions` counts the subscriptions that are paying: status `active` or `pastDue`, and `endedAt` null or in the future. A `trialing` subscription pays nothing yet, so it is in neither figure and is counted in `trials`. A `canceled` or ended subscription is in none of the three. |
 | `paymentsByMonth(months?, until?)` | One row per month, oldest first: `month`, `payments`, `grossCents`, `feeCents`, `netCents`, `refundedCents`. |
@@ -266,6 +285,81 @@ before changes no row, calls no hook and returns the first row with
 A vendor package calls `recordPayment` once per payment, after it has read the
 vendor's fee. `onPaid` is therefore called with the gross amount, the fee and
 the net amount, and a journal entry posted from `onPaid` has all three.
+
+## Deliver Your Product
+
+Billing records what a user pays for. The app decides what the user gets for
+it, in two places.
+
+`currentPlan(userId)` answers which plan a user has now. Call it wherever the
+app decides what a user may open or do.
+
+```ts
+interface Plan {
+  subscriptionId: string;
+  customerId: string;
+  productId: string;
+  productName: string;
+  priceId: string;
+  amountCents: number;             // the price of one
+  currency: string;
+  interval: PriceInterval | null;
+  quantity: number;                // how many the subscription is for
+  status: SubscriptionStatus;      // trialing, active or pastDue
+  startedAt: Date;
+  trialEndsAt: Date | null;
+  currentPeriodEndsAt: Date | null;
+  canceledAt: Date | null;         // set when the user asked to cancel
+}
+```
+
+```ts app/shared/access.ts
+import { ForbiddenError, session } from "@elements/app";
+import { currentPlan } from "@elements/billing";
+
+/** Throws unless the signed-in user has a plan. */
+export async function requirePlan(): Promise<void> {
+  const plan = await currentPlan(session.userId());
+
+  if (!plan) {
+    throw new ForbiddenError("This page needs a plan.");
+  }
+}
+```
+
+The `onPlanChanged` hook is where the app's own delivery code goes: the code
+that creates the license, the workspace, the seats or the download when a plan
+starts, and that takes them away when the plan ends. Billing calls the hook
+inside the `db.tx()` that writes the subscription, so the rows the hook writes
+commit with the subscription. When the hook throws, the subscription is not
+written, and a vendor's webhook delivers the event again.
+
+```ts setup/packages.ts
+billing.configure(config.billing, {
+  onPlanChanged: (change) => {
+    if (change.current && !change.previous) {
+      // The plan started. Create what the user bought.
+      createWorkspace(change.userId, change.current.productId, change.current.quantity);
+    }
+    else if (change.current) {
+      // The price, quantity, status or dates changed, or the user asked to cancel.
+      resizeWorkspace(change.userId, change.current.productId, change.current.quantity);
+    }
+    else {
+      // The plan stopped running. Take away what the user had.
+      closeWorkspace(change.userId);
+    }
+  },
+});
+```
+
+`createWorkspace`, `resizeWorkspace` and `closeWorkspace` are the app's own
+functions. Each one must give the same result when it is called twice with the
+same arguments, because a user can lose a plan and start it again.
+
+A plan a user asked to cancel keeps running until `currentPeriodEndsAt`. The
+hook is called once when the user asks, with `current.canceledAt` set, and
+again with `current` null when the vendor reports that the subscription ended.
 
 ## Pages
 

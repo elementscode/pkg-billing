@@ -84,6 +84,9 @@ create table if not exists billing.products (
   createdAt timestamptz not null default now(),
   updatedAt timestamptz not null default now(),
   name text not null check (name <> ''),
+
+  -- What a pricing page says under the name. null when nothing was written.
+  description text check (description <> ''),
   active boolean not null default true,
   vendor text check (vendor <> ''),
   vendorId text check (vendorId <> ''),
@@ -100,6 +103,23 @@ create index if not exists productsName on billing.products (name);
 
 create or replace trigger productsTouchUpdatedAt
   before update on billing.products
+  for each row execute function billing.touchUpdatedAt();
+
+-- The bullet list a pricing page shows for a product, one row per line.
+-- position orders the lines, the lowest first.
+create table if not exists billing.productFeatures (
+  id uuid primary key default uuidGenerateV7(),
+  createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
+  productId uuid not null references billing.products (id) on delete cascade,
+  position integer not null check (position >= 0),
+  text text not null check (text <> ''),
+
+  constraint productFeaturesPosition unique (productId, position)
+);
+
+create or replace trigger productFeaturesTouchUpdatedAt
+  before update on billing.productFeatures
   for each row execute function billing.touchUpdatedAt();
 
 create table if not exists billing.prices (

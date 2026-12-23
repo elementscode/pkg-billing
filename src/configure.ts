@@ -1,5 +1,13 @@
 import { ForbiddenError } from "@elements/app";
-import { BillingAction, CheckoutRequest, Payment, Payout, Refund, Subscription } from "./models";
+import {
+  BillingAction,
+  CheckoutRequest,
+  Payment,
+  Payout,
+  PlanChange,
+  Refund,
+  Subscription,
+} from "./models";
 
 /**
  * Plain values from the app's config.jsoc, passed as `config.billing`.
@@ -30,6 +38,15 @@ export interface BillingHooks {
 
   /** A subscription was added, or its status, price or dates changed. */
   onSubscriptionChanged?: (subscription: Subscription) => void | Promise<void>;
+
+  /**
+   * The plan of one of the app's users changed: it started, its price,
+   * quantity, status or dates changed, the user asked to cancel, or it
+   * stopped running. It is called when the answer of `currentPlan(userId)`
+   * changes, with the answer before and the answer now. This is where an
+   * app delivers what it sells.
+   */
+  onPlanChanged?: (change: PlanChange) => unknown;
 
   /**
    * Decides whether the current session may take an action in billing. It
@@ -90,4 +107,28 @@ export function authorize(action: BillingAction): void {
   }
 
   hooks.authorize(action);
+}
+
+/*
+ * A hook the app passes can query the database, and the build then makes it
+ * async. Such a hook is called through a function with a `@redirect` build
+ * tag that names its async version, so the build awaits the call here and
+ * in every caller, and the callers stay written as plain calls.
+ */
+
+/**
+ * Calls the app's `onPlanChanged` hook, when one was passed.
+ *
+ * @server
+ * @redirect to=reportPlanChangedAsync
+ */
+export function reportPlanChanged(change: PlanChange): void {
+  throw new Error("@elements/billing: reportPlanChanged() is called through reportPlanChangedAsync().");
+}
+
+/** @server */
+export async function reportPlanChangedAsync(change: PlanChange): Promise<void> {
+  if (hooks.onPlanChanged) {
+    await hooks.onPlanChanged(change);
+  }
 }

@@ -1,5 +1,5 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
-import { billingHooks, billingOptions } from "./configure";
+import { billingHooks, billingOptions, reportPlanChanged } from "./configure";
 import {
   Buyer,
   CheckoutUrls,
@@ -15,6 +15,8 @@ import {
   Payout,
   PayoutInput,
   PayoutStatus,
+  Plan,
+  PlanForSale,
   Price,
   PriceInput,
   PriceWithProduct,
@@ -37,11 +39,25 @@ import {
 
 /* The columns of each table that its model holds, in one place so every
    query of a table returns the same row. */
+/* The feature lines of the product read as pr, in order, as an array. */
+const FEATURES: Sql = sql`
+  coalesce(
+    (
+      select array_agg(f.text order by f.position)
+      from billing.productFeatures f
+      where f.productId = pr.id
+    ),
+    '{}'::text[]
+  ) as features
+`;
+
 /* A product's kind is not stored. It is recurring when one of its prices
    has an interval. The table is read as pr. */
 const PRODUCT: Sql = sql`
   pr.id,
   pr.name,
+  pr.description,
+  ${FEATURES},
   case
     when exists (
       select 1
@@ -199,6 +215,31 @@ export function findProductByVendorId(vendor: string, vendorId: string): Product
   `.first();
 }
 
+/* Replaces the feature lines of a product. A line of only spaces is left
+   out, and the lines are numbered in the order given. */
+function replaceFeatures(productId: string, features: string[]): void {
+  db.query`
+    delete from billing.productFeatures
+    where productId = ${productId}
+  `;
+
+  const lines = features.map((line) => line.trim()).filter((line) => line !== "");
+
+  lines.forEach((line, position) => {
+    db.query`
+      insert into billing.productFeatures (
+        productId,
+        position,
+        text
+      ) values (
+        ${productId},
+        ${position},
+        ${line}
+      )
+    `;
+  });
+}
+
 /**
  * Adds a product or changes the one it names, and returns the row.
  *
@@ -223,11 +264,16 @@ export function upsertProduct(input: ProductInput): Product {
         update billing.products
         set
           name = ${input.name},
+          description = ${input.description === undefined ? existing.description : orNull(input.description)},
           active = ${input.active ?? existing.active},
           vendor = ${vendor ?? existing.vendor},
           vendorId = ${vendorId ?? existing.vendorId}
         where id = ${existing.id}
       `;
+
+      if (input.features !== undefined) {
+        replaceFeatures(existing.id, input.features);
+      }
 
       return findProduct(existing.id);
     }
@@ -235,17 +281,23 @@ export function upsertProduct(input: ProductInput): Product {
     const added = db.query<{ id: string }>`
       insert into billing.products (
         name,
+        description,
         active,
         vendor,
         vendorId
       ) values (
         ${input.name},
+        ${orNull(input.description)},
         ${input.active ?? true},
         ${vendor},
         ${vendorId}
       )
       returning id
     `.firstOrThrow();
+
+    if (input.features !== undefined) {
+      replaceFeatures(added.id, input.features);
+    }
 
     return findProduct(added.id);
   });
@@ -511,8 +563,19 @@ export function findCustomerByUserId(userId: string): Customer | undefined {
   `.first();
 }
 
+/**
+ * The customer one of the app's users is, or null when the user has never
+ * started a checkout and was matched to no customer. userId is the user's
+ * id, a uuid.
+ *
+ * @server
+ */
+export function customerFor(userId: string): Customer | null {
+  return findCustomerByUserId(userId) ?? null;
+}
+
 /* The row a CustomerInput names: by id, then by vendor id, then by user. */
-function customerFor(input: CustomerInput): Customer | undefined {
+function customerNamed(input: CustomerInput): Customer | undefined {
   if (input.id) {
     return findCustomer(input.id);
   }
@@ -530,26 +593,35 @@ function customerFor(input: CustomerInput): Customer | undefined {
 
 /**
  * Adds a customer or changes the one it names, and returns the row. A
- * field that is left out keeps the value the row has.
+ * field that is left out keeps the value the row has. Giving a customer who
+ * has a running subscription a userId gives that user a plan, so
+ * `onPlanChanged` is called in the same transaction.
  *
  * @server
  */
 export function upsertCustomer(input: CustomerInput): Customer {
   return db.tx(() => {
-    const existing = customerFor(input);
+    const existing = customerNamed(input);
 
     if (existing) {
-      return db.query<Customer>`
+      const userId = input.userId ?? existing.userId;
+      const before = plansBefore(userId === existing.userId ? [] : [userId, existing.userId]);
+
+      const saved = db.query<Customer>`
         update billing.customers
         set
           email = ${orNull(input.email) ?? existing.email},
           name = ${orNull(input.name) ?? existing.name},
-          userId = ${input.userId ?? existing.userId},
+          userId = ${userId},
           vendor = ${orNull(input.vendor) ?? existing.vendor},
           vendorId = ${orNull(input.vendorId) ?? existing.vendorId}
         where id = ${existing.id}
         returning ${CUSTOMER}
       `.firstOrThrow();
+
+      reportPlanChanges(before);
+
+      return saved;
     }
 
     return db.query<Customer>`
@@ -670,13 +742,176 @@ function sameTime(a: Date | null, b: Date | null): boolean {
   return (a ? a.getTime() : 0) === (b ? b.getTime() : 0);
 }
 
+/* Plans */
+
+/* The plan of a user: their newest running subscription with its price and
+   product, or null. */
+function planOf(userId: string): Plan | null {
+  const plan = db.query<Plan>`
+    select
+      s.id as subscriptionId,
+      s.customerId,
+      pr.id as productId,
+      pr.name as productName,
+      p.id as priceId,
+      p.amountCents::float8 as amountCents,
+      p.currency,
+      p.interval,
+      s.quantity,
+      s.status,
+      s.startedAt,
+      s.trialEndsAt,
+      s.currentPeriodEndsAt,
+      s.canceledAt
+    from billing.subscriptions s
+    join billing.customers c on c.id = s.customerId
+    join billing.prices p on p.id = s.priceId
+    join billing.products pr on pr.id = p.productId
+    where c.userId = ${userId}
+      and s.status in (${SubscriptionStatus.Trialing}, ${SubscriptionStatus.Active}, ${SubscriptionStatus.PastDue})
+      and (s.endedAt is null or s.endedAt > now())
+    order by s.startedAt desc, s.id desc
+    limit 1
+  `.first();
+
+  return plan ?? null;
+}
+
+/**
+ * The plan one of the app's users has: their running subscription with its
+ * price and product, or null when they have none. A subscription is running
+ * when it is trialing, active or pastDue and has not ended. One that is
+ * incomplete, unpaid, paused or canceled is no plan. userId is the user's
+ * id, a uuid. An app asks this wherever it decides what a user may use.
+ *
+ * @server
+ */
+export async function currentPlan(userId: string): Promise<Plan | null> {
+  return planOf(userId);
+}
+
+function samePlan(a: Plan | null, b: Plan | null): boolean {
+  if (a === null || b === null) {
+    return a === b;
+  }
+
+  return a.subscriptionId === b.subscriptionId
+    && a.customerId === b.customerId
+    && a.priceId === b.priceId
+    && a.productName === b.productName
+    && a.amountCents === b.amountCents
+    && a.currency === b.currency
+    && a.interval === b.interval
+    && a.quantity === b.quantity
+    && a.status === b.status
+    && sameTime(a.startedAt, b.startedAt)
+    && sameTime(a.trialEndsAt, b.trialEndsAt)
+    && sameTime(a.currentPeriodEndsAt, b.currentPeriodEndsAt)
+    && sameTime(a.canceledAt, b.canceledAt);
+}
+
+/** A user and the plan they had before a write. */
+interface PlanBefore {
+  userId: string;
+  previous: Plan | null;
+}
+
+/* The plan each of these users has now, read before a write that may change
+   it. With no `onPlanChanged` hook nothing is read. */
+function plansBefore(userIds: (string | null)[]): PlanBefore[] {
+  const before: PlanBefore[] = [];
+
+  if (!billingHooks().onPlanChanged) {
+    return before;
+  }
+
+  for (const userId of userIds) {
+    if (userId && !before.some((each) => each.userId === userId)) {
+      before.push({ userId, previous: planOf(userId) });
+    }
+  }
+
+  return before;
+}
+
+/* Calls `onPlanChanged` for each user whose plan is not what it was before
+   the write. It runs inside the transaction of the write. */
+function reportPlanChanges(before: PlanBefore[]): void {
+  for (const each of before) {
+    const current = planOf(each.userId);
+
+    if (!samePlan(each.previous, current)) {
+      reportPlanChanged({ userId: each.userId, previous: each.previous, current });
+    }
+  }
+}
+
+/* The plan the user of each of these customers has now, read before a
+   write to a subscription of theirs. With no `onPlanChanged` hook nothing
+   is read. */
+function plansOfCustomersBefore(customerIds: (string | undefined)[]): PlanBefore[] {
+  if (!billingHooks().onPlanChanged) {
+    return [];
+  }
+
+  const userIds: (string | null)[] = [];
+
+  for (const customerId of customerIds) {
+    if (customerId) {
+      userIds.push(userIdOfCustomer(customerId));
+    }
+  }
+
+  return plansBefore(userIds);
+}
+
+/* The user a customer is, or null. */
+function userIdOfCustomer(customerId: string): string | null {
+  const row = db.query<{ userId: string | null }>`
+    select userId
+    from billing.customers
+    where id = ${customerId}
+  `.first();
+
+  return row ? row.userId : null;
+}
+
+/**
+ * The plans a pricing page offers: every active recurring price of an
+ * active product, with the product's name, description and features, the
+ * lowest amount first.
+ *
+ * @server
+ */
+export function listPlans(): PlanForSale[] {
+  return db.query<PlanForSale>`
+    select
+      p.id as priceId,
+      pr.id as productId,
+      pr.name,
+      pr.description,
+      ${FEATURES},
+      p.amountCents::float8 as amountCents,
+      p.currency,
+      p.interval
+    from billing.prices p
+    join billing.products pr on pr.id = p.productId
+    where p.active
+      and pr.active
+      and p.interval is not null
+    order by p.amountCents, pr.name, p.id
+  `.all();
+}
+
 /**
  * Adds a subscription or changes the one it names, and returns the row.
  * priceId, startedAt, trialEndsAt, currentPeriodEndsAt, canceledAt, endedAt
  * and quantity keep the value the row has when they are left out. On a new
  * row they are null, startedAt is now, and quantity is 1. When the row is
  * new, or its status, price, quantity or dates changed,
- * `onSubscriptionChanged` is called in the same transaction.
+ * `onSubscriptionChanged` is called in the same transaction. When the write
+ * changes the plan of the customer's user, `onPlanChanged` is called in the
+ * same transaction too.
  *
  * @server
  */
@@ -699,6 +934,8 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
     else if (vendor && vendorId) {
       existing = findSubscriptionByVendorId(vendor, vendorId);
     }
+
+    const before = plansOfCustomersBefore([input.customerId, existing?.customerId]);
 
     if (existing) {
       saved = db.query<Subscription>`
@@ -765,6 +1002,8 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
     if (changed && hook) {
       await hook(saved);
     }
+
+    reportPlanChanges(before);
 
     return saved;
   });

@@ -1,6 +1,8 @@
 export { authorize, configure, BillingHooks, BillingOptions } from "./configure";
 export * from "./models";
 export {
+  currentPlan,
+  customerFor,
   customerSince,
   findCustomer,
   findCustomerByUserId,
@@ -21,6 +23,7 @@ export {
   listCustomers,
   listPayments,
   listPayouts,
+  listPlans,
   listPrices,
   listProducts,
   listRefunds,

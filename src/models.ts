@@ -5,6 +5,9 @@ export enum BillingAction {
 
   /** Start an import of a vendor's history. A vendor package passes it. */
   Import,
+
+  /** Add and change products, their features and their prices. */
+  ManageCatalog,
 }
 
 /**
@@ -91,11 +94,15 @@ export enum ActivityKind {
 
 /**
  * Something the business sells. kind is told from the product's prices.
- * vendor and vendorId are null for a row the app made itself.
+ * description is what a pricing page says under the name, and null when
+ * nothing was written. features is the bullet list a pricing page shows, in
+ * order. vendor and vendorId are null for a row the app made itself.
  */
 export interface Product {
   id: string;
   name: string;
+  description: string | null;
+  features: string[];
   kind: ProductKind;
   active: boolean;
   vendor: string | null;
@@ -203,6 +210,56 @@ export interface SubscriptionWithDetails extends Subscription {
 }
 
 /**
+ * The plan a user has: their running subscription with its price and
+ * product. A subscription is running when it is trialing, active or pastDue
+ * and has not ended. amountCents is the price of one, and quantity is how
+ * many the subscription is for. canceledAt is set when the user asked to
+ * cancel: the plan then runs until currentPeriodEndsAt.
+ */
+export interface Plan {
+  subscriptionId: string;
+  customerId: string;
+  productId: string;
+  productName: string;
+  priceId: string;
+  amountCents: number;
+  currency: string;
+  interval: PriceInterval | null;
+  quantity: number;
+  status: SubscriptionStatus;
+  startedAt: Date;
+  trialEndsAt: Date | null;
+  currentPeriodEndsAt: Date | null;
+  canceledAt: Date | null;
+}
+
+/**
+ * What `onPlanChanged` is given: the user, the plan they had and the plan
+ * they have now. previous is null when they had none, and current is null
+ * when they have none now.
+ */
+export interface PlanChange {
+  userId: string;
+  previous: Plan | null;
+  current: Plan | null;
+}
+
+/**
+ * One plan a pricing page offers: an active recurring price of an active
+ * product. name, description and features are the product's.
+ */
+export interface PlanForSale {
+  priceId: string;
+  productId: string;
+  name: string;
+  description: string | null;
+  features: string[];
+  amountCents: number;
+  currency: string;
+  interval: PriceInterval;
+}
+
+/**
  * Money received. grossCents is what the buyer paid, tax included. feeCents
  * is what the vendor kept. netCents is gross less fee, the amount that
  * reaches the bank, and the database works it out. refundedCents is the sum
@@ -259,11 +316,15 @@ export interface Payout {
 /**
  * A product to add or change. With an id, that row is changed. Otherwise
  * the row with the same vendor and vendorId is changed, and a new row is
- * added when there is none.
+ * added when there is none. A description or features that is left out
+ * keeps what the row has. A description of null or "" clears it, and
+ * features replaces the whole list.
  */
 export interface ProductInput {
   id?: string;
   name: string;
+  description?: string | null;
+  features?: string[];
   active?: boolean;
   vendor?: string;
   vendorId?: string;
@@ -372,12 +433,14 @@ export interface Recorded<T> {
  * What the app's checkout function is given: the price to sell, its
  * product, and the customer who buys. It returns the URL to send the buyer
  * to. successUrl and cancelUrl are where the buyer lands afterwards.
+ * trialDays starts a subscription with a trial of that many days.
  */
 export interface CheckoutRequest {
   price: Price;
   product: Product;
   customer: Customer;
   quantity?: number;
+  trialDays?: number;
   successUrl?: string;
   cancelUrl?: string;
 }
@@ -389,9 +452,10 @@ export interface Buyer {
   name?: string;
 }
 
-/** Where to send the buyer after a checkout. */
+/** Where to send the buyer after a checkout, how many they buy, and the days of trial. */
 export interface CheckoutUrls {
   quantity?: number;
+  trialDays?: number;
   successUrl?: string;
   cancelUrl?: string;
 }
