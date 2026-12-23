@@ -7,7 +7,7 @@ records by calling the functions this package exports. The package does not
 import a ledger: the app posts journal entries from the hooks. Money is stored
 as an integer number of cents.
 
-## Add to an App
+## Integration
 
 Each block below is copied from the `saas` reference app, where the build
 type checks it, unless the text above the block names another file.
@@ -37,7 +37,7 @@ in development with no value: `path` is `"/billing"` and `currency` is
 `"USD"` when the key is left out. Neither key needs another value in
 production.
 
-### The `configure` Call
+### Setup
 
 The call goes in the app's `setup/packages.ts`, which the web server, the job
 worker and the tests all run.
@@ -132,7 +132,7 @@ Every hook is optional, and an app passes only the hooks for the packages it
 installs. With no `authorize` hook, billing refuses every page and every
 function that changes a product or a price.
 
-### Routes and Menu Entries
+### Routes
 
 Billing has seven pages and no router. The app routes each page it shows in
 `index.ts`, under the `path` key.
@@ -203,6 +203,8 @@ import { SiteLayout } from "#app/shared/templates/site-layout";
   </body>
 </html>
 ```
+
+### Menu
 
 The menu entries go in the list of the app's menu file,
 `app/shared/templates/site-layout/index.ehtml`. The customer page has no
@@ -453,10 +455,10 @@ revenue it passes to another package's hook.
 | `monthlyCents(amountCents, interval, quantity?)` | The price times the quantity for a monthly price. For a yearly price, the price times the quantity, divided by 12 and rounded to the nearest cent. 0 for a price with no interval. |
 | `recurringCents(subscription, at?)` | `monthlyCents` of the subscription's price and quantity when `isPaying(status)` is true and `endedAt` is null or after `at`. Otherwise 0, and 0 when `amountCents` is null. A row of `listSubscriptions()` is a valid argument. So is a row of `listSubscriptionChanges()`, for the recurring revenue of the subscription from that row until its next row. |
 
-## configure
+## Configuration
 
-"Add to an App" above has the call as an app writes it, the routes and the
-config keys. The types of the call are below.
+"Integration" above has the `configure` call as an app writes it, the routes
+and the config keys. The types of the call are below.
 
 ```ts
 function configure(opts?: BillingOptions, hooks?: BillingHooks): void;
@@ -487,6 +489,8 @@ interface PlanChange {
 }
 ```
 
+## Hooks
+
 - `onPaid` is called the first time a payment is recorded. The payment has
   `grossCents`, `feeCents` and `netCents` set.
 - `onRefunded` is called the first time a refund is recorded, with the refund
@@ -500,13 +504,13 @@ interface PlanChange {
   changed, the user asked to cancel, the subscription became `unpaid`,
   `paused` or `canceled`, or it ended. It is also called when `upsertCustomer`
   gives a `userId` to a customer who has a running subscription. It is not
-  called for a customer whose `userId` is null. "Deliver Your Product" below
+  called for a customer whose `userId` is null. "Delivery" below
   has an example.
 - `onProductSaved` is called when the products page adds or changes a
   product, and `onPriceSaved` when the page adds, archives or restores a
   price. `productUrl` and `priceUrl` return the address of a row's page at the
   payment vendor, or null. A vendor package exports the four functions.
-  "Products and Prices" below has the wiring.
+  "Catalog" below says what each one does.
 - Billing calls each `on` hook inside the `db.tx()` that writes the row. The
   rows a hook writes commit with billing's row. When a hook throws, billing's
   row and the hook's rows are rolled back, and the error reaches the caller.
@@ -523,7 +527,7 @@ interface PlanChange {
 Billing has no checkout function. A vendor package starts a checkout, as
 `checkout` in `@elements/billing-stripe` does.
 
-## Actions
+## Permissions
 
 `BillingAction` is an enum exported from `@elements/billing` and from
 `@elements/billing/models`. Each function below calls the `authorize` hook
@@ -545,7 +549,7 @@ exported from `@elements/billing` and from `@elements/billing/models`. The
 data type of a page is exported from that page, as in
 `@elements/billing/pages/customers`.
 
-## Functions
+## Exports
 
 Every function has the `@server` build tag. `recordPayment`, `recordRefund`,
 `recordPayout`, `upsertSubscription`, `changePayoutStatus` and `currentPlan` return
@@ -585,7 +589,7 @@ A vendor package calls `recordPayment` once per payment, after it has read the
 vendor's fee. `onPaid` is therefore called with the gross amount, the fee and
 the net amount, and a journal entry posted from `onPaid` has all three.
 
-## Products and Prices
+## Catalog
 
 The `products` page is where a person adds what the business sells. An app
 routes the page at `<path>/products`.
@@ -623,7 +627,7 @@ buttons.
 
 A payment vendor package writes each saved row to the vendor through four
 hooks: `onProductSaved`, `onPriceSaved`, `productUrl` and `priceUrl`. The
-`configure` call in "Add to an App" passes the four functions of
+`configure` call in "Integration" passes the four functions of
 `@elements/billing-stripe`.
 
 `saveProduct` then creates the product in Stripe, or updates the Stripe
@@ -641,7 +645,7 @@ in Stripe the first time the price is sold.
 Billing names no vendor. The words of the link are "Open in" and the row's
 `vendor` with a capital letter.
 
-## Deliver Your Product
+## Delivery
 
 Billing records what a user pays for. The app decides what the user gets for
 it, in two places.
@@ -759,8 +763,10 @@ customer began, their subscriptions (plan, quantity, status, started, trial
 end, ended), every payment and refund the newest first with gross, fee and
 net, and three totals: paid, refunded, and paid less refunded.
 
-"Routes and Menu Entries" in "Add to an App" has the two files of an app
+"Routes" in "Integration" has the two files of an app
 page.
+
+## Templates
 
 The page templates are built from smaller templates, each exported as
 `@elements/billing/templates/<name>`:
