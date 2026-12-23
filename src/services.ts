@@ -1655,8 +1655,8 @@ export async function startCheckout(priceId: string, buyer: Buyer, urls?: Checko
 /**
  * Recurring revenue per month: the sum of what each subscription adds, as
  * `recurringCents` in ./models tells it. That function is the one
- * definition of recurring revenue, so this figure and the figures of
- * @elements/saas-metrics agree to the cent. A subscription is paying when
+ * definition of recurring revenue, so this figure and the figure of a
+ * package that calls the same function agree. A subscription is paying when
  * its status is active or pastDue and it has not ended. One that is
  * trialing pays nothing yet, so it adds nothing to the revenue and is
  * counted in `trials` instead. A subscription whose endedAt has passed

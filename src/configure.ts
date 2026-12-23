@@ -44,29 +44,30 @@ export interface BillingHooks {
   /**
    * The plan of one of the app's users changed: it started, its price,
    * quantity, status or dates changed, the user asked to cancel, or it
-   * stopped running. It is called when the answer of `currentPlan(userId)`
-   * changes, with the answer before and the answer now. This is where an
-   * app delivers what it sells.
+   * stopped running. It is called when a write to a subscription or a
+   * customer changes the answer of `currentPlan(userId)`, with the answer
+   * before and the answer now. This is where an app delivers what it sells.
+   * A change to a product's name or to a price's row is not reported.
    */
   onPlanChanged?: (change: PlanChange) => unknown;
 
   /**
    * A product was added or changed on the products page. A vendor package
    * supplies it to make the product at the vendor, or bring it up to date
-   * there, such as `pushProduct` from @elements/billing-stripe.
+   * there.
    */
   onProductSaved?: (product: Product) => unknown;
 
   /**
    * A price was added, archived or restored on the products page. A vendor
-   * package supplies it, such as `pushPrice` from @elements/billing-stripe.
+   * package supplies it.
    */
   onPriceSaved?: (price: Price) => unknown;
 
   /**
    * The address of a product's page at the vendor, or null when the vendor
    * does not have the product. The products page links to it. A vendor
-   * package supplies it, such as `productUrl` from @elements/billing-stripe.
+   * package supplies it.
    */
   productUrl?: (product: Product) => string | null | Promise<string | null>;
 
@@ -86,8 +87,7 @@ export interface BillingHooks {
 
   /**
    * Starts a checkout for a price and a customer and returns the URL to
-   * send the buyer to. A vendor package supplies it, such as `checkout`
-   * from @elements/billing-stripe.
+   * send the buyer to. A vendor package supplies it.
    */
   checkout?: (request: CheckoutRequest) => Promise<string>;
 }

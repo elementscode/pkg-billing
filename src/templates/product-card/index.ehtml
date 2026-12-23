@@ -16,7 +16,7 @@ function amount(price: CatalogPrice): string {
   return `${money(price.amountCents, price.currency)} ${intervalName(price.interval)}`;
 }
 
-/* The words of a link to the vendor: "Open in Stripe" for the vendor "stripe". */
+/* The words of a link to the vendor: "Open in" and the vendor's name with a capital. */
 function openIn(vendor: string | null): string {
   const name = vendor ?? "";
 

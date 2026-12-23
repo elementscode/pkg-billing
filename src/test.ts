@@ -970,7 +970,7 @@ test("billing", () => {
     equal(data.activity[1].grossCents, -2000);
     equal(data.activity[1].feeCents, -70);
     equal(data.activity[1].netCents, -1930);
-    equal(data.lifetime, { paidCents: 10000, refundedCents: 2000, netCents: 8000 });
+    equal(data.lifetime, { paidCents: 10000, refundedCents: 2000, keptCents: 8000 });
 
     const page = new CustomerPage({ data }).toHtml();
 
@@ -992,8 +992,8 @@ test("billing", () => {
     equal(data.title, "cy@example.com");
     equal(data.subscriptions, []);
     equal(data.activity, []);
-    equal(data.lifetime, { paidCents: 0, refundedCents: 0, netCents: 0 });
-    equal(lifetimeOf([]).netCents, 0);
+    equal(data.lifetime, { paidCents: 0, refundedCents: 0, keptCents: 0 });
+    equal(lifetimeOf([]).keptCents, 0);
   });
 
   test("the customer page's load throws a not-found error for an id no customer has", () => {

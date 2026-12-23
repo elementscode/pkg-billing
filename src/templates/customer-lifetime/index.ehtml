@@ -13,6 +13,6 @@ import { CustomerLifetime } from "../../models";
   <div class="stat-cards">
     <StatCard label="Paid" value={money(lifetime.paidCents, currency)} change="Every payment, before fees" />
     <StatCard label="Refunded" value={money(lifetime.refundedCents, currency)} change="Sent back to the customer" />
-    <StatCard label="Net" value={money(lifetime.netCents, currency)} change="Paid less refunded" />
+    <StatCard label="Net" value={money(lifetime.keptCents, currency)} change="Paid less refunded" />
   </div>
 </CustomerLifetimeSummary>

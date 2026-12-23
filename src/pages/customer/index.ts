@@ -45,7 +45,7 @@ export function lifetimeOf(activity: CustomerActivity[]): CustomerLifetime {
     }
   }
 
-  return { paidCents, refundedCents, netCents: paidCents - refundedCents };
+  return { paidCents, refundedCents, keptCents: paidCents - refundedCents };
 }
 
 /**

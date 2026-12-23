@@ -204,13 +204,14 @@ export interface CustomerActivity {
 
 /**
  * What a customer has paid in all. paidCents is the gross of their
- * payments, refundedCents is what was refunded, and netCents is paid less
- * refunded.
+ * payments, refundedCents is what was refunded, and keptCents is paid less
+ * refunded. It is not named netCents, because a payment's netCents is its
+ * gross less the vendor's fee.
  */
 export interface CustomerLifetime {
   paidCents: number;
   refundedCents: number;
-  netCents: number;
+  keptCents: number;
 }
 
 /**
@@ -577,7 +578,7 @@ export interface RecurringTerms {
  * What a subscription adds to recurring revenue per month at a time: its
  * price per month for its quantity when it is paying and has not ended, and
  * nothing otherwise. This is the one definition of recurring revenue.
- * Billing's overview and @elements/saas-metrics both call it. A row of
+ * Billing's overview calls it, and a metrics package calls it too. A row of
  * listSubscriptions() fits.
  */
 export function recurringCents(subscription: RecurringTerms, at: Date = new Date()): number {
