@@ -1,7 +1,6 @@
 import { ForbiddenError } from "@elements/app";
 import {
   BillingAction,
-  CheckoutRequest,
   Payment,
   Payout,
   PayoutChange,
@@ -93,12 +92,6 @@ export interface BillingHooks {
    * package's import calls it with `BillingAction.Import`.
    */
   authorize?: (action: BillingAction) => boolean | Promise<boolean>;
-
-  /**
-   * Starts a checkout for a price and a customer and returns the URL to
-   * send the buyer to. A vendor package supplies it.
-   */
-  checkout?: (request: CheckoutRequest) => Promise<string>;
 }
 
 const DEFAULTS: Required<BillingOptions> = {
@@ -131,21 +124,12 @@ export function billingHooks(): BillingHooks {
   return hooks;
 }
 
-/**
- * Returns the value of a hook that may be async. A hook the app passes can
- * query the database, and the build then makes it async. The build awaits
- * this call, so the functions that call hooks are written like the rest of
- * the package, without `await`.
- *
- * @redirect to=settleAsync
+/*
+ * A hook the app passes can query the database, and the build then makes it
+ * async. Such a hook is called through a function with a `@redirect` build
+ * tag that names its async version, so the build awaits the call here and
+ * in every caller, and the callers stay written as plain calls.
  */
-export function settle<T>(value: T | Promise<T>): T {
-  return value as T;
-}
-
-export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
-  return await value;
-}
 
 /**
  * Throws unless the app's `authorize` hook returns true for the action.
@@ -157,23 +141,62 @@ export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
  * signed-out person to sign in.
  *
  * @server
+ * @redirect to=authorizeAsync
  */
 export function authorize(action: BillingAction): void {
+  throw new Error("@elements/billing: authorize() is called through authorizeAsync().");
+}
+
+/** @server */
+export async function authorizeAsync(action: BillingAction): Promise<void> {
   if (!hooks.authorize) {
     throw new ForbiddenError("@elements/billing: pass an authorize function to billing.configure() to allow access.");
   }
 
-  if (settle(hooks.authorize(action)) !== true) {
+  if ((await hooks.authorize(action)) !== true) {
     throw new ForbiddenError();
   }
 }
 
-/*
- * A hook the app passes can query the database, and the build then makes it
- * async. Such a hook is called through a function with a `@redirect` build
- * tag that names its async version, so the build awaits the call here and
- * in every caller, and the callers stay written as plain calls.
+/**
+ * The address of a product's page at the vendor from the app's `productUrl`
+ * hook, or null when no hook was passed.
+ *
+ * @server
+ * @redirect to=productUrlAsync
  */
+export function productUrl(product: Product): string | null {
+  throw new Error("@elements/billing: productUrl() is called through productUrlAsync().");
+}
+
+/** @server */
+export async function productUrlAsync(product: Product): Promise<string | null> {
+  if (!hooks.productUrl) {
+    return null;
+  }
+
+  return await hooks.productUrl(product);
+}
+
+/**
+ * The address of a price's page at the vendor from the app's `priceUrl`
+ * hook, or null when no hook was passed.
+ *
+ * @server
+ * @redirect to=priceUrlAsync
+ */
+export function priceUrl(price: Price): string | null {
+  throw new Error("@elements/billing: priceUrl() is called through priceUrlAsync().");
+}
+
+/** @server */
+export async function priceUrlAsync(price: Price): Promise<string | null> {
+  if (!hooks.priceUrl) {
+    return null;
+  }
+
+  return await hooks.priceUrl(price);
+}
 
 /**
  * Calls the app's `onPlanChanged` hook, when one was passed.

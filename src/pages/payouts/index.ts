@@ -19,6 +19,7 @@ export interface PayoutsData {
   total: number;
   page: number;
   pages: number;
+  pageSize: number;
 }
 
 /**

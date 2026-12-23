@@ -35,7 +35,6 @@ import {
   recordPayment,
   recordPayout,
   recordRefund,
-  startCheckout,
   upsertCustomer,
   upsertPrice,
   upsertProduct,
@@ -624,6 +623,16 @@ test("billing", () => {
     equal(payment.subscriptionId, sub.id);
   });
 
+  test("a payment with no description has null, and recurringCents of a row with no price is nothing", async () => {
+    const bare = await recordPayment({ vendor: "testpay", vendorId: "pay_bare", grossCents: 100 });
+    const empty = await recordPayment({ vendor: "testpay", vendorId: "pay_empty", grossCents: 100, description: "" });
+    const terms = { status: SubscriptionStatus.Active, amountCents: null, interval: null, quantity: 1 };
+
+    equal(bare.record.description, null);
+    equal(empty.record.description, null);
+    equal(recurringCents(terms), 0);
+  });
+
   test("a customer with no email, name, user or vendor has null for each", () => {
     const customer = upsertCustomer({});
 
@@ -809,22 +818,6 @@ test("billing", () => {
   test("recordEvent is true the first time an event is seen", () => {
     equal(recordEvent("testpay", "evt_1", "charge.succeeded"), true);
     equal(recordEvent("testpay", "evt_1", "charge.succeeded"), false);
-  });
-
-  test("startCheckout gives the checkout hook the price, product and customer", async () => {
-    configure({}, {
-      checkout: async (request) => {
-        return `https://pay.example.com/${request.product.name}/${request.price.amountCents}/${request.customer.userId}`;
-      },
-    });
-
-    const product = upsertProduct({ name: "Team" });
-    const price = upsertPrice({ productId: product.id, amountCents: 5000, interval: PriceInterval.Month });
-
-    equal(
-      await startCheckout(price.id, { userId: U1, email: "ada@example.com" }),
-      `https://pay.example.com/Team/5000/${U1}`,
-    );
   });
 
   test("a page's load refuses when the app passed no authorize", () => {

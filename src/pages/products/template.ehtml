@@ -6,6 +6,7 @@ import { Empty } from "@elements/ui/empty";
 import { Field, FieldDescription } from "@elements/ui/field";
 import { Input } from "@elements/ui/input";
 import { Label } from "@elements/ui/label";
+import { PageHeader } from "@elements/ui/page-header";
 import { Switch } from "@elements/ui/switch";
 import { Textarea } from "@elements/ui/textarea";
 import { saveProduct } from "../../catalog";
@@ -26,6 +27,10 @@ interface ProductForm {
   saving: boolean;
   error: string;
 }
+
+/* The line under the page's title. */
+const LEDE = "What the business sells, and each price. Add a product, then add its prices. "
+  + "The amount of a price is never changed: archive the price and add another.";
 
 function blankForm(): ProductForm {
   return {
@@ -126,19 +131,12 @@ function save(products: CatalogProduct[], form: ProductForm): void {
   private form: ProductForm = blankForm(),
 )>
   <div class="billing-products stack is-xl">
-    <header class="stack is-xs">
-      <p class="eyebrow">Billing</p>
-      <div class="cluster justify-between">
-        <h1>Products</h1>
-        <Button e:if={data.canManage} variant="primary" class="billing-products-add" onclick={() => startAdd(form)}>
-          Add product
-        </Button>
-      </div>
-      <p class="lede">
-        What the business sells, and each price. Add a product, then add its prices.
-        The amount of a price is never changed: archive the price and add another.
-      </p>
-    </header>
+    <PageHeader label="Billing" title={data.title} description={LEDE}>
+      <Button e:if={data.canManage} slot="actions" variant="primary" class="billing-products-add"
+              onclick={() => startAdd(form)}>
+        Add product
+      </Button>
+    </PageHeader>
 
     <Empty e:if={data.products.length === 0} variant="outline" class="flex-none"
            title="No products yet." description="Add a product above, or import them from the payment vendor." />

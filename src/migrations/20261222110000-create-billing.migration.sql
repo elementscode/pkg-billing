@@ -290,8 +290,8 @@ create table if not exists billing.payments (
   netCents bigint generated always as (grossCents - feeCents) stored,
   currency text not null default 'USD' check (currency = upper(currency) and length(currency) = 3),
 
-  -- What the payment was for. Empty when the vendor gave no text.
-  description text not null default '',
+  -- What the payment was for. Null when the vendor gave no text.
+  description text check (description <> ''),
   vendor text not null check (vendor <> ''),
   vendorId text not null check (vendorId <> ''),
 

@@ -1,12 +1,15 @@
 import type { PaymentsData } from "./index";
-import { Empty } from "@elements/ui/empty";
-import { counted, pageUrl } from "../../format";
+import { Button } from "@elements/ui/button";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { PageHeader } from "@elements/ui/page-header";
+import { TableFrame } from "@elements/ui/table-frame";
+import { ToolbarForm } from "@elements/ui/toolbar";
+import { counted, pageUrl, statusOptions } from "../../format";
 import { PaymentState } from "../../models";
-import { ListFilter } from "../../templates/list-filter";
-import { ListFooter } from "../../templates/list-footer";
 import { PaymentList } from "../../templates/payment-list";
 
-const STATES = Object.values(PaymentState);
+const STATES = statusOptions(Object.values(PaymentState));
 
 /* True when the page shows a part of the payments: a search or a state was asked for. */
 function filtered(data: PaymentsData): boolean {
@@ -21,19 +24,23 @@ function filtered(data: PaymentsData): boolean {
   data: PaymentsData,
 )>
   <div class="billing-payments stack is-xl">
-    <header class="stack is-xs">
-      <p class="eyebrow">Billing</p>
-      <h1>{data.title}</h1>
-      <p class="lede">Every payment, with what the vendor kept and what reached the bank.</p>
-    </header>
+    <PageHeader label="Billing" title={data.title}
+                description="Every payment, with what the vendor kept and what reached the bank." />
 
-    <ListFilter action={`${data.path}/payments`} text={data.text} status={data.state} statuses={STATES} />
+    <TableFrame page={data.page} pageSize={data.pageSize} total={data.total} filtered={filtered(data)}
+                href={(page: number) => pageUrl(`${data.path}/payments`, { q: data.text, status: data.state }, page)}
+                emptyTitle="No payments yet."
+                emptyDescription="A payment appears here when the payment vendor reports it."
+                filteredTitle="No payments match."
+                filteredDescription="Change the search or the status.">
+      <ToolbarForm slot="toolbar" action={`${data.path}/payments`} label="Filter payments"
+                   summary={counted(data.total, "payment", "payments")}>
+        <Input slot="search" type="search" name="q" value={data.text} aria-label="Search payments" />
+        <NativeSelect name="status" value={data.state} options={STATES} aria-label="Status" />
+        <Button slot="actions" type="submit" variant="outline">Filter</Button>
+      </ToolbarForm>
 
-    <Empty e:if={data.total === 0 && filtered(data)} variant="outline" class="flex-none"
-           title="No payments match." description="Change the search or the status." />
-    <PaymentList e:if={data.total > 0 || !filtered(data)} payments={data.payments} path={data.path} />
-
-    <ListFooter count={counted(data.total, "payment", "payments")} page={data.page} pages={data.pages}
-                href={(page: number) => pageUrl(`${data.path}/payments`, { q: data.text, status: data.state }, page)} />
+      <PaymentList payments={data.payments} path={data.path} />
+    </TableFrame>
   </div>
 </Payments>

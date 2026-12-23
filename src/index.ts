@@ -40,7 +40,6 @@ export {
   recordPayment,
   recordPayout,
   recordRefund,
-  startCheckout,
   upsertCustomer,
   upsertPrice,
   upsertProduct,

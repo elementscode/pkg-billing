@@ -48,7 +48,7 @@ function look(each: CustomerActivity): "success" | "warning" | "danger" | "neutr
         <tr e:for={each of activity}>
           <TableCell>{day(each.occurredAt)}</TableCell>
           <TableCell>
-            {each.description}
+            {each.description ?? ""}
             <span class="billing-payment-id">{each.vendorId}</span>
           </TableCell>
           <TableCell>

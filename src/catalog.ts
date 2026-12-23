@@ -1,5 +1,5 @@
 import { ValidationError, db } from "@elements/app";
-import { authorize, billingHooks, reportPriceSaved, reportProductSaved, settle } from "./configure";
+import { authorize, priceUrl, productUrl, reportPriceSaved, reportProductSaved } from "./configure";
 import {
   BillingAction,
   CatalogPrice,
@@ -47,24 +47,15 @@ export function dollarsToCents(amount: string): number {
   return cents;
 }
 
-/* The price with its link to the vendor. The app's priceUrl hook is waited
-   for, because a hook that queries the database is async. */
-function withUrl(price: Price): CatalogPrice {
-  const priceUrl = billingHooks().priceUrl;
-
-  return { ...price, url: priceUrl ? settle(priceUrl(price)) : null };
-}
-
 /* The product with its link to the vendor and its prices with theirs. Each
    hook call is waited for before the next, so the prices are a loop and not
    a map. */
 function withPrices(product: Product, prices: Price[]): CatalogProduct {
-  const productUrl = billingHooks().productUrl;
-  const url = productUrl ? settle(productUrl(product)) : null;
+  const url = productUrl(product);
   const linked: CatalogPrice[] = [];
 
   for (const price of prices) {
-    linked.push(withUrl(price));
+    linked.push({ ...price, url: priceUrl(price) });
   }
 
   return { ...product, url, prices: linked };

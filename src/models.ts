@@ -187,13 +187,14 @@ export interface CustomerWithTotals extends Customer {
 /**
  * One payment or refund of a customer. A refund's amounts are negative.
  * description is the payment's, and for a refund it is that of the payment
- * refunded. state is the payment's state and null for a refund.
+ * refunded. It is null when the vendor gave no text. state is the payment's
+ * state and null for a refund.
  */
 export interface CustomerActivity {
   kind: ActivityKind;
   id: string;
   occurredAt: Date;
-  description: string;
+  description: string | null;
   state: PaymentState | null;
   grossCents: number;
   feeCents: number;
@@ -333,7 +334,8 @@ export interface PlanForSale {
  * Money received. grossCents is what the buyer paid, tax included. feeCents
  * is what the vendor kept. netCents is gross less fee, the amount that
  * reaches the bank, and the database works it out. refundedCents is the sum
- * of the payment's refunds, and state is told from it.
+ * of the payment's refunds, and state is told from it. description is what
+ * the payment was for, and null when the vendor gave no text.
  */
 export interface Payment {
   id: string;
@@ -345,7 +347,7 @@ export interface Payment {
   taxCents: number;
   netCents: number;
   currency: string;
-  description: string;
+  description: string | null;
   vendor: string;
   vendorId: string;
   refundedCents: number;
@@ -468,7 +470,7 @@ export interface PaymentInput {
   feeCents?: number;
   taxCents?: number;
   currency?: string;
-  description?: string;
+  description?: string | null;
 }
 
 /** A refund of a recorded payment, to record once. */
@@ -509,37 +511,6 @@ export interface PayoutInput {
 export interface Recorded<T> {
   record: T;
   isNew: boolean;
-}
-
-/**
- * What the app's checkout function is given: the price to sell, its
- * product, and the customer who buys. It returns the URL to send the buyer
- * to. successUrl and cancelUrl are where the buyer lands afterwards.
- * trialDays starts a subscription with a trial of that many days.
- */
-export interface CheckoutRequest {
-  price: Price;
-  product: Product;
-  customer: Customer;
-  quantity?: number;
-  trialDays?: number;
-  successUrl?: string;
-  cancelUrl?: string;
-}
-
-/** Who is buying, as the app knows them. */
-export interface Buyer {
-  userId?: string;
-  email: string;
-  name?: string;
-}
-
-/** Where to send the buyer after a checkout, how many they buy, and the days of trial. */
-export interface CheckoutUrls {
-  quantity?: number;
-  trialDays?: number;
-  successUrl?: string;
-  cancelUrl?: string;
 }
 
 /**
@@ -608,10 +579,13 @@ export function monthlyCents(amountCents: number, interval: PriceInterval | null
   }
 }
 
-/** The fields of a subscription and its price that recurring revenue is told from. */
+/**
+ * The fields of a subscription and its price that recurring revenue is told
+ * from. amountCents is null for a subscription with no price.
+ */
 export interface RecurringTerms {
   status: SubscriptionStatus;
-  amountCents: number;
+  amountCents: number | null;
   interval: PriceInterval | null;
   quantity: number;
   endedAt?: Date | null;
@@ -621,11 +595,13 @@ export interface RecurringTerms {
  * What a subscription adds to recurring revenue per month at a time: its
  * price per month for its quantity when it is paying and has not ended, and
  * nothing otherwise. This is the one definition of recurring revenue.
- * Billing's overview calls it, and a metrics package calls it too. A row of
- * listSubscriptions() fits.
+ * Billing's overview calls it, and an app calls it for the numbers it hands
+ * to another package. A row of listSubscriptions() fits, and so does a row
+ * of listSubscriptionChanges(), which gives what the subscription added
+ * from that row until the next.
  */
 export function recurringCents(subscription: RecurringTerms, at: Date = new Date()): number {
-  if (!isPaying(subscription.status)) {
+  if (!isPaying(subscription.status) || subscription.amountCents === null) {
     return 0;
   }
 
@@ -667,12 +643,14 @@ export interface PayoutFilter {
 /**
  * One page of a list. total is the count of every row that matches the
  * filter, page is the page that was read (the last page when a later one
- * was asked for), and pages is how many pages there are, never less than 1.
+ * was asked for), pages is how many pages there are, never less than 1, and
+ * pageSize is the most rows one page holds.
  */
 export interface PageCount {
   total: number;
   page: number;
   pages: number;
+  pageSize: number;
 }
 
 export interface PaymentPage extends PageCount {

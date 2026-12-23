@@ -20,6 +20,7 @@ export interface CustomersData {
   total: number;
   page: number;
   pages: number;
+  pageSize: number;
 }
 
 /**

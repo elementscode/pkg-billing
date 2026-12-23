@@ -21,6 +21,7 @@ export interface SubscriptionsData {
   total: number;
   page: number;
   pages: number;
+  pageSize: number;
 }
 
 /**

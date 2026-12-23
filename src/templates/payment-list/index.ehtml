@@ -37,7 +37,7 @@ function payer(payment: PaymentWithCustomer): string {
           <TableCell>{day(payment.occurredAt)}</TableCell>
           <TableCell>{payer(payment)}</TableCell>
           <TableCell>
-            {payment.description}
+            {payment.description ?? ""}
             <span class="billing-payment-id">{payment.vendorId}</span>
           </TableCell>
           <TableCell>

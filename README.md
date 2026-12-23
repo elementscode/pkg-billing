@@ -20,7 +20,7 @@ migration in `src/migrations/` when the app installs the package.
 | `billing.customers` | `email`, `name`, `userId` (`uuid`), `vendor`, `vendorId`. |
 | `billing.subscriptions` | `customerId`, `priceId`, `status` (`billing.subscriptionStatus`), `startedAt`, `trialEndsAt`, `currentPeriodEndsAt`, `canceledAt`, `endedAt`, `quantity`, `vendor`, `vendorId`. |
 | `billing.subscriptionChanges` | The history of each subscription. One row when a subscription is added and one each time its status, price, interval, currency or quantity changes: `subscriptionId`, `occurredAt`, `status` (`billing.subscriptionStatus`), `amountCents`, `interval` (`billing.priceInterval`), `currency`, `quantity`. Billing never changes a row after it is written. `amountCents`, `interval` and `currency` are the price as it was at `occurredAt`, and null for a subscription with no price. This is history and not a derived value: the subscription's own row holds only what is true now. The rows of a subscription are deleted with the subscription. |
-| `billing.payments` | `customerId`, `subscriptionId`, `occurredAt`, `grossCents`, `feeCents`, `taxCents`, `netCents` (generated: `grossCents - feeCents`), `currency`, `description`, `vendor`, `vendorId`. |
+| `billing.payments` | `customerId`, `subscriptionId`, `occurredAt`, `grossCents`, `feeCents`, `taxCents`, `netCents` (generated: `grossCents - feeCents`), `currency`, `description` (null when the vendor gave no text), `vendor`, `vendorId`. |
 | `billing.refunds` | `paymentId`, `occurredAt`, `amountCents`, `feeRefundedCents`, `vendor`, `vendorId`. |
 | `billing.payouts` | `occurredAt`, `arrivalOn`, `amountCents`, `currency`, `status` (`billing.payoutStatus`), `vendor`, `vendorId`. |
 | `billing.events` | One row per vendor event that was handled: `vendor`, `vendorId`, `kind` (the vendor's name for the event). |
@@ -98,14 +98,15 @@ of these and throws on a word it does not know.
 ## Recurring Revenue
 
 Recurring revenue has one definition, in `src/models.ts`.
-`monthlyRecurringRevenue()` and `@elements/saas-metrics` both call it.
+`monthlyRecurringRevenue()` calls it, and an app calls it for the recurring
+revenue it passes to another package's hook.
 
 | Function | Result |
 |---|---|
 | `isPaying(status)` | True for `active` and `pastDue`. |
 | `isRunning(status)` | True for `trialing`, `active` and `pastDue`. |
 | `monthlyCents(amountCents, interval, quantity?)` | The price times the quantity for a monthly price. For a yearly price, the price times the quantity, divided by 12 and rounded to the nearest cent. 0 for a price with no interval. |
-| `recurringCents(subscription, at?)` | `monthlyCents` of the subscription's price and quantity when `isPaying(status)` is true and `endedAt` is null or after `at`. Otherwise 0. A row of `listSubscriptions()` is a valid argument. |
+| `recurringCents(subscription, at?)` | `monthlyCents` of the subscription's price and quantity when `isPaying(status)` is true and `endedAt` is null or after `at`. Otherwise 0, and 0 when `amountCents` is null. A row of `listSubscriptions()` is a valid argument. So is a row of `listSubscriptionChanges()`, for the recurring revenue of the subscription from that row until its next row. |
 
 ## The `index.ts` edits
 
@@ -136,7 +137,7 @@ billing.configure(config.billing, {
   onPaid: (payment) => {
     ledger.post({
       postedOn: payment.occurredAt.toISOString().slice(0, 10),
-      memo: payment.description,
+      memo: payment.description ?? "",
       source: payment.vendor,
       sourceId: payment.vendorId,
       lines: [
@@ -189,23 +190,12 @@ interface BillingHooks {
   productUrl?: (product: Product) => string | null | Promise<string | null>;
   priceUrl?: (price: Price) => string | null | Promise<string | null>;
   authorize?: (action: BillingAction) => boolean | Promise<boolean>;
-  checkout?: (request: CheckoutRequest) => Promise<string>;
 }
 
 interface PlanChange {
   userId: string;
   previous: Plan | null; // the plan the user had, null when they had none
   current: Plan | null;  // the plan the user has now, null when they have none
-}
-
-interface CheckoutRequest {
-  price: Price;
-  product: Product;
-  customer: Customer;
-  quantity?: number;
-  trialDays?: number;
-  successUrl?: string;
-  cancelUrl?: string;
 }
 ```
 
@@ -239,9 +229,11 @@ interface CheckoutRequest {
   hook's error on unchanged, so a hook that throws an `AuthError` sends a
   signed-out person to sign in. The hook can be `async`. The `load` function
   of every page calls `authorize` first.
-- `checkout` returns the URL of a checkout page for a price and a customer.
-  `startCheckout` calls `checkout`. `@elements/billing-stripe` exports a
-  function to pass here.
+- Billing waits for every hook before it continues, so each hook can be
+  `async`.
+
+Billing has no checkout function. A vendor package starts a checkout, as
+`checkout` in `@elements/billing-stripe` does.
 
 ## Actions
 
@@ -268,7 +260,7 @@ data type of a page is exported from that page, as in
 ## Functions
 
 Every function has the `@server` build tag. `recordPayment`, `recordRefund`,
-`recordPayout`, `upsertSubscription`, `startCheckout` and `currentPlan` return
+`recordPayout`, `upsertSubscription`, `changePayoutStatus` and `currentPlan` return
 a promise, so write `await` in front of each call.
 
 | Function | Result |
@@ -281,7 +273,6 @@ a promise, so write `await` in front of each call.
 | `recordRefund(input)` | Records a refund once and calls `onRefunded` with the refund and the payment, which has the new `refundedCents` and `state`. `amountCents` is more than zero. Returns `{ record, isNew }`. |
 | `recordPayout(input)` | Records a payout once and calls `onPayout`. `status` is a `PayoutStatus`, `PayoutStatus.Paid` when left out. Returns `{ record, isNew }`. |
 | `recordEvent(vendor, vendorId, kind)` | Marks a vendor event as handled. Returns true the first time and false after that. |
-| `startCheckout(priceId, buyer, urls?)` | Makes the buyer a customer and returns the URL from the `checkout` hook. |
 | `currentPlan(userId)` | The plan of the user with that id: their running subscription with its product and price, as a `Plan`, or null. A subscription is running when its status is `trialing`, `active` or `pastDue` and `endedAt` is null or in the future. When a user has two, the one that started last is the plan. |
 | `customerFor(userId)` | The customer whose `userId` is that user's id, or null. |
 | `listSubscriptionChanges(filter?)` | The rows of `billing.subscriptionChanges`, the oldest first, as `SubscriptionChange` rows: `subscriptionId`, `occurredAt`, `status`, `amountCents`, `interval`, `currency`, `quantity`. The filter's `subscriptionId` keeps one subscription, and `from` and `until` keep the rows at or after `from` and before `until`. A subscription's status, price and quantity at a moment are its last row at or before that moment. `upsertSubscription` writes the rows, in its own transaction: one for a new subscription at its `startedAt`, and one when the status, price or quantity differs from the last row, at the input's `changedAt` or now. |
@@ -293,7 +284,7 @@ a promise, so write `await` in front of each call.
 | `customerSince(id)` | The day a customer began: the earliest of the start of their subscriptions, their payments and the day their row was added. Throws a `NotFoundError` when no customer has the id. |
 | `listCustomerActivity(customerId)` | Every payment and refund of one customer, the newest first, each with `kind` (an `ActivityKind`), `state` (a `PaymentState`, null for a refund), `grossCents`, `feeCents` and `netCents`. The amounts of a refund are negative. |
 | `listProducts()`, `listPrices(productId?)`, `listCustomers()`, `listSubscriptions(customerId?)`, `listPayments(limit?)`, `listRefunds(paymentId?)`, `listPayouts()` | The rows of each table. Prices come with the product name, customers with their payment totals, subscriptions with customer, product and price, payments with the customer. |
-| `pagePayments(filter?)`, `pageSubscriptions(filter?)`, `pageCustomers(filter?)`, `pagePayouts(filter?)` | One page of a table's rows, `PAGE_SIZE` (25) rows at most, in the same order as the `list` function of that table. The filter's `text` keeps the rows that contain the text: a payment's customer, description or vendor id, a subscription's customer or product, a customer's email or name. `state` keeps payments of one `PaymentState`, and `status` keeps subscriptions or payouts of one status. `page` is the page, counted from 1. The result has the rows, `total` (the count of every row that matches the filter), `page` and `pages`. A page after the last page returns the last page. |
+| `pagePayments(filter?)`, `pageSubscriptions(filter?)`, `pageCustomers(filter?)`, `pagePayouts(filter?)` | One page of a table's rows, `PAGE_SIZE` (25) rows at most, in the same order as the `list` function of that table. The filter's `text` keeps the rows that contain the text: a payment's customer, description or vendor id, a subscription's customer or product, a customer's email or name. `state` keeps payments of one `PaymentState`, and `status` keeps subscriptions or payouts of one status. `page` is the page, counted from 1. The result has the rows, `total` (the count of every row that matches the filter), `page`, `pages` and `pageSize`. A page after the last page returns the last page. |
 | `findProduct(id)`, `findPrice(id)`, `findCustomer(id)`, `findSubscription(id)`, `findPayment(id)` | The row with that id. Throws a `NotFoundError` when no row has the id. |
 | `findProductByVendorId(vendor, vendorId)` and the same for price, customer, subscription, payment, refund and payout | The row a vendor knows by `vendorId`, or undefined. |
 | `findCustomerByUserId(userId)` | The customer whose `userId` is that user's id, or undefined. |
@@ -472,13 +463,16 @@ the customer page.
 The payments, subscriptions, customers and payouts pages each show one page
 of 25 rows. `load` reads the page's query: `q` is the search text, `status`
 is one status (a `PaymentState` on the payments page), and `page` is the
-page. The page has a form that sets `q` and `status`, the count of the rows
-that match, and the `Pagination` template of `@elements/ui` with a link to
-each page. The filter and the page are in the address, so a reload and the
-browser's back button show the same rows. The payouts page has no search.
+page. The table is in a `TableFrame` of `@elements/ui`. The frame's header
+has a `ToolbarForm` that sets `q` and `status` and shows the count of the
+rows that match, and the frame's footer has a link to each page. The filter
+and the page are in the address, so a reload and the browser's back button
+show the same rows. The payouts page has no search.
 
-Each of these four pages writes `data.title` as its heading, so an app that
-names the page differently in its menu passes its own `title` in the data.
+Every page draws its heading with the `PageHeader` template of
+`@elements/ui` and writes `data.title` as the heading, so an app that names
+the page differently in its menu passes its own `title` in the data, as in
+`{ ...load(req, res), title: "Revenue" }`.
 
 The customer page shows one customer: the name, the email, the day the
 customer began, their subscriptions (plan, quantity, status, started, trial
@@ -521,7 +515,7 @@ import { SiteLayout } from "#app/shared/templates/site-layout";
 The page templates are built from smaller templates, each exported as
 `@elements/billing/templates/<name>`:
 `payment-list` (`PaymentList`), `subscription-list` (`SubscriptionList`),
-`customer-list` (`CustomerList`), `product-list` (`ProductList`),
+`customer-list` (`CustomerList`), `product-card` (`ProductCard`),
 `payout-list` (`PayoutList`), `revenue-summary` (`RevenueSummary`),
 `revenue-chart` (`RevenueChart`), `customer-subscriptions`
 (`CustomerSubscriptions`), `customer-activity` (`CustomerActivityList`) and

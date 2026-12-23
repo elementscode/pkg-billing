@@ -1,8 +1,6 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
 import { billingHooks, billingOptions, reportPlanChanged } from "./configure";
 import {
-  Buyer,
-  CheckoutUrls,
   Customer,
   CustomerActivity,
   CustomerFilter,
@@ -221,7 +219,7 @@ function pageCount(total: number, asked: number | undefined): PageCount {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(Math.max(1, Math.floor(asked ?? 1) || 1), pages);
 
-  return { total, page, pages };
+  return { total, page, pages, pageSize: PAGE_SIZE };
 }
 
 /* The count a counting query returned. */
@@ -1422,7 +1420,7 @@ export async function recordPayment(input: PaymentInput): Promise<Recorded<Payme
         ${fee},
         ${tax},
         ${input.currency ?? billingOptions().currency},
-        ${input.description ?? ""},
+        ${orNull(input.description)},
         ${input.vendor},
         ${input.vendorId}
       )
@@ -1730,34 +1728,6 @@ export function recordEvent(vendor: string, vendorId: string, kind: string): boo
   `.first();
 
   return inserted !== undefined;
-}
-
-/* Checkout */
-
-/**
- * Starts a checkout of a price for a buyer and returns the URL to send the
- * buyer to. The buyer becomes a customer, matched by userId when one is
- * given, and the app's `checkout` hook makes the URL.
- *
- * @server
- */
-export async function startCheckout(priceId: string, buyer: Buyer, urls?: CheckoutUrls): Promise<string> {
-  const hook = billingHooks().checkout;
-
-  if (!hook) {
-    throw new Error("@elements/billing: pass a checkout function to billing.configure() to take payments.");
-  }
-
-  const price = findPrice(priceId);
-  const product = findProduct(price.productId);
-
-  const customer = upsertCustomer({
-    userId: buyer.userId,
-    email: buyer.email,
-    name: buyer.name,
-  });
-
-  return await hook({ price, product, customer, ...urls });
 }
 
 /* Summaries */

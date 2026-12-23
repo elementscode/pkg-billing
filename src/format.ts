@@ -47,7 +47,20 @@ export function statusName(status: AnyStatus): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export type StatusLook = "success" | "warning" | "danger" | "neutral";
+/** One choice of a status filter. */
+export interface StatusOption {
+  value: string;
+  label: string;
+}
+
+/** The choices of a list page's status filter: every status, then each one by name. */
+export function statusOptions(statuses: AnyStatus[]): StatusOption[] {
+  const each = statuses.map((status) => ({ value: status as string, label: statusName(status) }));
+
+  return [{ value: "", label: "Every status" }, ...each];
+}
+
+export type StatusLook ="success" | "warning" | "danger" | "neutral";
 
 /** The badge look of a payment, subscription or payout status. */
 export function statusLook(status: AnyStatus): StatusLook {
