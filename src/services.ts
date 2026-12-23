@@ -1699,7 +1699,9 @@ export function monthlyRecurringRevenue(): RecurringRevenue {
 
 /**
  * The payments and refunds of each of the last months, the oldest first,
- * ending with the month of `until`. A month with no payment has zeros.
+ * ending with the month of `until`. A month with no payment has zeros. A
+ * month is a UTC month whatever time zone the database session has, as a
+ * day is a UTC day on billing's pages.
  *
  * @server
  */
@@ -1707,14 +1709,14 @@ export function paymentsByMonth(months: number = 12, until: Date = new Date()): 
   return db.query<MonthOfPayments>`
     with months as (
       select generate_series(
-        date_trunc('month', ${until}::timestamptz) - make_interval(months => ${months - 1}::int),
-        date_trunc('month', ${until}::timestamptz),
+        date_trunc('month', ${until}::timestamptz at time zone 'UTC') - make_interval(months => ${months - 1}::int),
+        date_trunc('month', ${until}::timestamptz at time zone 'UTC'),
         interval '1 month'
       ) as startsAt
     ),
     paid as (
       select
-        date_trunc('month', occurredAt) as startsAt,
+        date_trunc('month', occurredAt at time zone 'UTC') as startsAt,
         count(*) as payments,
         sum(grossCents) as grossCents,
         sum(feeCents) as feeCents,
@@ -1724,7 +1726,7 @@ export function paymentsByMonth(months: number = 12, until: Date = new Date()): 
     ),
     refunded as (
       select
-        date_trunc('month', occurredAt) as startsAt,
+        date_trunc('month', occurredAt at time zone 'UTC') as startsAt,
         sum(amountCents) as refundedCents
       from billing.refunds
       group by 1

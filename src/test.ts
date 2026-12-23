@@ -427,6 +427,27 @@ test("billing", () => {
     equal(two.includes("Trial ends Dec 14, 2026"), true);
   });
 
+  test("paymentsByMonth counts a payment in its UTC month when the database session has another time zone", async () => {
+    configure();
+
+    // 02:00 UTC on December 1 is 21:00 on November 30 in New York.
+    db.query`set local time zone 'America/New_York'`;
+
+    const early = new Date("2026-12-01T02:00:00Z");
+    const payment = (await recordPayment({ ...PAID, occurredAt: early })).record;
+
+    await recordRefund({ vendor: "testpay", vendorId: "re_1", paymentId: payment.id, amountCents: 1000, occurredAt: early });
+
+    const months = paymentsByMonth(2, early);
+
+    equal(months.map((each) => each.month), ["2026-11", "2026-12"]);
+    equal(months[0].payments, 0);
+    equal(months[0].refundedCents, 0);
+    equal(months[1].payments, 1);
+    equal(months[1].grossCents, 5000);
+    equal(months[1].refundedCents, 1000);
+  });
+
   test("paymentsByMonth has a row for every month, with zeros where nothing was paid", async () => {
     configure();
 
