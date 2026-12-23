@@ -9,7 +9,7 @@ as an integer number of cents.
 
 ## Integration
 
-Each block below is copied from the `saas` reference app, where the build
+Each block below is copied from the `saas` scaffold, where the build
 type checks it, unless the text above the block names another file.
 
 ### Install
@@ -158,7 +158,7 @@ app.route("/b/billing/payouts", billingPayouts);
 Each route is a wrapper page of the app: a folder with two files. `index.ts`
 calls the package's `load(req, res)`, and `template.ehtml` holds `<html>`,
 the app's layout and the package's template. The customers page of the
-`saas` app is below. The other six pages differ only in the page's name:
+`saas` scaffold is below. The other six pages differ only in the page's name:
 `overview` (`Overview`, `OverviewData`), `payments` (`Payments`,
 `PaymentsData`), `subscriptions` (`Subscriptions`, `SubscriptionsData`),
 `customer` (`Customer`, `CustomerData`), `products` (`Products`,
@@ -228,7 +228,7 @@ entry, because the customers page links to it.
 
 `authorize` connects billing to the package that signs people in. Billing
 passes the hook a `BillingAction` and allows the action only when the hook
-returns `true`. The `saas` app keeps one row for each action in
+returns `true`. The `saas` scaffold keeps one row for each action in
 `app/shared/guard.ts`, and `@elements/auth` checks the signed-in user's
 roles. `FINANCE` is the app's list of role names, `["employee", "finance"]`.
 
@@ -257,7 +257,7 @@ transaction that writes the payment, refund or payout, so the journal entry
 commits with the row. In the `configure` call above each hook passes the
 amounts to a function of the app that returns the journal entry, and
 `ledger.post` writes the entry. The function for a payment, from
-`app/shared/books/postings.ts` of the `saas` app, is below. `CODES` is the
+`app/shared/books/postings.ts` of the `saas` scaffold, is below. `CODES` is the
 app's list of ledger account codes.
 
 ```ts app/shared/books/postings.ts
@@ -338,7 +338,7 @@ page is then created or changed in Stripe by the same action, and the page
 links each row to its page in the Stripe dashboard.
 
 `onSubscriptionChanged` reports every subscription that is added or changed.
-No reference app passes it. The call below is the one billing's own test in
+No scaffold passes it. The call below is the one billing's own test in
 `src/test.ts` compiles: it keeps each subscription the hook is given.
 
 ```ts
