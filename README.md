@@ -273,7 +273,7 @@ type has its `id` and its table's columns. A `Payment` also has
 
 | Hook | Called |
 |---|---|
-| `authorize(action: BillingAction, about: { userId: string \| null })` | Before every page's `load` and every function under Permissions. Only `true` allows, and with no hook every action is refused. An error the hook throws reaches the caller unchanged. With nobody signed in billing throws `ForbiddenError` and does not call the hook. `about.userId` is the signed-in user for `ManageOwnSubscription`, and null for every other action. |
+| `authorize(action: BillingAction, about: { userId: string \| null })` | Before every page's `load` and every function under Permissions. Only `true` allows, and with no hook every action is refused. An error the hook throws reaches the caller unchanged. With nobody signed in billing throws `AuthError`, which an app's guard sends to sign in, and does not call the hook. `about.userId` is the signed-in user for `ManageOwnSubscription`, and null for every other action. |
 | `currentUserId()`, `currentUserEmail()` | By the customer pages and their functions. Each returns the signed-in user's id or email, or null. With no `currentUserId`, every visitor is signed out. The email is saved on the user's customer. |
 | `checkout({ userId, email, priceId, quantity, trialDays })` | By `startCheckout`. Returns the address of the vendor's checkout: a vendor package's checkout function is passed here, with the addresses the app builds for the vendor to return the browser to. `trialDays` is the trial the vendor starts, or null. With this hook the test checkout is closed. |
 | `manageUrl(userId)` | When the subscription or subscribe page loads for a subscription a vendor bills, and when its Manage billing button is pressed. Returns the address of the user's page at the vendor, or null. |
@@ -398,4 +398,4 @@ Schema `billing`. Every table also has `id`, `createdAt` and `updatedAt`.
 
 ## Tests
 
-`elements test` runs `src/test.ts` and the eighteen `src/*.test.ts` files.
+`elements test` runs `src/test.ts` and the nineteen `src/*.test.ts` files.

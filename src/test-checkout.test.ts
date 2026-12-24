@@ -618,6 +618,7 @@ test("the test checkout and a customer's own subscription", () => {
   test("with no authorize hook every customer function refuses, and nobody signed in is an AuthError", async () => {
     const prices = catalog();
 
+    session.login(U1);
     configure({}, { currentUserId: () => U1 });
 
     equal(await thrownClass(() => startCheckout(prices.month)), ForbiddenError);
