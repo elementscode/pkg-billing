@@ -1,7 +1,7 @@
 import { Request, Response } from "@elements/app";
 import { authorizeOwn, vendorManage } from "../../configure";
 import { VENDOR_NOTE } from "../../format";
-import { CustomerActivity, Plan, isOwnRecord } from "../../models";
+import { ActivityKind, CustomerActivity, PaymentState, Plan, isOwnRecord } from "../../models";
 import { customerFor, listCustomerActivity, planOf } from "../../services";
 import { testCheckoutOpen } from "../../test-checkout";
 
@@ -49,7 +49,35 @@ export interface MySubscriptionData {
    * load. With it the page writes "a seat, each month" after the price.
    */
   unit: string | null;
-  payments: CustomerActivity[];
+  payments: OwnPayment[];
+}
+
+/**
+ * One payment or refund as the page shows it to the customer who paid: the
+ * day, what it was for, what became of it and the amount, which is negative
+ * for a refund. It has only what the page draws. The fee the vendor kept
+ * from the company, the net and the vendor's id are the company's own and
+ * are not sent to a customer's browser.
+ */
+export interface OwnPayment {
+  kind: ActivityKind;
+  occurredAt: Date;
+  description: string | null;
+  state: PaymentState | null;
+  grossCents: number;
+  currency: string;
+}
+
+/* The members of a payment or refund that the customer's page draws. */
+function ownPayment(activity: CustomerActivity): OwnPayment {
+  return {
+    kind: activity.kind,
+    occurredAt: activity.occurredAt,
+    description: activity.description,
+    state: activity.state,
+    grossCents: activity.grossCents,
+    currency: activity.currency,
+  };
 }
 
 /**
@@ -87,6 +115,6 @@ export default function load(req: Request, res: Response): MySubscriptionData {
     canSwitch: testCheckoutOpen(),
     quantityLabel: null,
     unit: null,
-    payments: customer ? listCustomerActivity(customer.id, PAYMENTS_SHOWN) : [],
+    payments: customer ? listCustomerActivity(customer.id, PAYMENTS_SHOWN).map(ownPayment) : [],
   };
 }

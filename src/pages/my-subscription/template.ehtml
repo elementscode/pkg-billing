@@ -1,5 +1,5 @@
 import "./style.css";
-import type { MySubscriptionData, MySubscriptionLinks } from "./index";
+import type { MySubscriptionData, MySubscriptionLinks, OwnPayment } from "./index";
 import { redirect } from "@elements/app";
 import {
   AlertDialog,
@@ -13,7 +13,7 @@ import { DetailItem, DetailList } from "@elements/ui/detail-list";
 import { Empty, EmptyContent } from "@elements/ui/empty";
 import { PageHeader } from "@elements/ui/page-header";
 import { StatusLook, day, price, priced, statusLook, statusName } from "../../format";
-import { ActivityKind, CustomerActivity, PaymentState, Plan, SubscriptionStatus } from "../../models";
+import { ActivityKind, PaymentState, Plan, SubscriptionStatus } from "../../models";
 import { cancelOwnSubscription, manageAtVendor, resumeOwnSubscription } from "../../subscribe";
 
 /** What the page keeps for itself: the cancel dialog, and the state of its buttons. */
@@ -74,7 +74,7 @@ function cancelNote(plan: Plan | null): string {
 }
 
 /* What became of a payment, in a word or two. */
-function paymentStatus(activity: CustomerActivity): string {
+function paymentStatus(activity: OwnPayment): string {
   if (activity.kind === ActivityKind.Refund) {
     return "Refund";
   }

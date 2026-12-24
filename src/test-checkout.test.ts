@@ -37,6 +37,7 @@ import {
   listPlans,
   listSubscriptionChanges,
   listSubscriptions,
+  recordPayment,
   resumeSubscription,
   upsertCustomer,
   upsertPrice,
@@ -687,6 +688,46 @@ test("the test checkout and a customer's own subscription", () => {
     equal(data.payments.length, 1);
     equal(data.payments[0].grossCents, 5000);
     equal(listCustomerActivity(customerFor(U1)?.id ?? "", 1).length, 1);
+  });
+
+  test("the subscription page sends a customer only what it draws of a payment, and not the fee the vendor kept", async () => {
+    const ada = upsertCustomer({ userId: U1, email: "ada@example.com" });
+
+    start();
+
+    await recordPayment({
+      vendor: "testpay",
+      vendorId: "ch_m6_secret",
+      customerId: ada.id,
+      grossCents: 5000,
+      feeCents: 175,
+      description: "Team, monthly",
+    });
+
+    const data = await loadMySubscription(asking(""), RES);
+
+    equal(Object.keys(data.payments[0]).sort(), [
+      "currency",
+      "description",
+      "grossCents",
+      "kind",
+      "occurredAt",
+      "state",
+    ]);
+    equal(data.payments[0].grossCents, 5000);
+
+    const sent = JSON.stringify(data);
+
+    equal(sent.includes("feeCents"), false);
+    equal(sent.includes("netCents"), false);
+    equal(sent.includes("175"), false);
+    equal(sent.includes("4825"), false);
+    equal(sent.includes("ch_m6_secret"), false);
+
+    const page = new MySubscription({ data, links: { plans: null } }).toHtml();
+
+    equal(page.includes("Team, monthly"), true);
+    equal(page.includes("$50"), true);
   });
 
   test("resumeSubscription refuses one that has ended and returns one with no cancel as it is", async () => {
