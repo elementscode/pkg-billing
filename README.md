@@ -164,7 +164,8 @@ billing.configure({}, {
 ### Sample Data
 
 `billing.sample()` fills a development app with eight months of a
-subscription business. Run this file once with
+subscription business, and gives an app that sells no plan three products,
+each with a monthly and a yearly price. Run this file once with
 `elements run tools/sample.ts`:
 
 ```ts tools/sample.ts
@@ -203,7 +204,7 @@ string), `Cents` is an integer and `At` is a `Date`.
 | `recordTestCheckout(request, now?)` | Records a test checkout for `{ userId, email, priceId, quantity }` and returns `{ record, isNew }` with the `Subscription`: the user's customer, an `active` subscription whose first period starts at `now`, and that period's payment with no fee, both with the vendor `test`. A user who has a plan gets that plan's subscription with `isNew: false`. It throws a `ForbiddenError` when `testCheckoutOpen()` is false. |
 | `testCheckoutOpen()` | True when the app passed no `checkout` hook and does not run on a deploy machine. |
 | `renewTestSubscriptions(now?)`, `RenewTestSubscriptionsJob` | Renews each subscription whose vendor is `test`, as of `now`, and returns `{ renewed, converted, ended }`. A period that passed gets a payment dated at its end and the next `currentPeriodEndsAt`, a trial that ended becomes `active` with its first payment, and a subscription whose `endedAt` passed becomes `canceled`, with `onPlanChanged` called. A second run at the same `now`, or a run when `testCheckoutOpen()` is false, changes no row. The job's `run()` calls it. |
-| `sample(options?)` | Writes a sample history through the functions above, in the order it happened, so each hook is called, and returns the count of each kind of row. Options: `{ customers = 22, months = 8, today?, users? }`. `today` is the history's last day, such as `"2026-12-24"`, the server's own day when left out. `users` is ids of the app's users, who become the first customers. Every subscription and payment has the vendor `test`, and an app that sells no plan gets three products first. A second call writes nothing, and on a deploy machine it throws a `ForbiddenError`. |
+| `sample(options?)` | Writes a sample history through the functions above, so each hook is called, and returns the count of each kind of row. Options: `{ customers = 22, months = 8, today?, users? }`. `today` is the history's last day, such as `"2026-12-24"`, the server's own day when left out. `users` is ids of users, who become the first customers. Every subscription and payment has the vendor `test`. A second call writes nothing, and on a deploy machine it throws a `ForbiddenError`. |
 | `currentPlan(userId)` | The user's running subscription with its product and price as a `Plan`, or null. A subscription is running when it has a `priceId`, its status is `trialing`, `active` or `pastDue`, and `endedAt` is null or in the future. `currentPeriodEndsAt` is not read, so a period that ran out with no renewal is still a plan. |
 | `customerFor(userId)` | The customer of that user, or null. |
 | `listPlans()` | Every active price with an interval whose product is active, the lowest amount first, each a `PlanForSale` with the product's `name`, `description` and `features`. |
