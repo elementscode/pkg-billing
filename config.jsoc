@@ -3,6 +3,9 @@
   description: "Subscriptions and payments for an app. It records products, plans, customers, payments, refunds and payouts, with pages for staff and for customers.",
   keywords: ["recurring", "one-time payments", "charges", "saas", "monetization"],
   version: "0.1.0",
+  engines: {
+    elements: ">=0.39.0-0",
+  },
 
   package: {
     peerDependencies: {
