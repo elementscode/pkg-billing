@@ -94,7 +94,7 @@ four pages are the customer's.
 | `customers` | `/billing/customers` | `{ customer: null }`, or ``{ customer: (id: string) => `/billing/customers/${id}` }`` |
 | `customer` | `/billing/customers/:id` | `{ customers: "/billing/customers" }`, or `{ customers: null }` |
 | `plans` | `/plans` | ``{ subscribe: (priceId) => `/subscribe/${priceId}`, subscription: "/subscription" }``, or `subscription: null` |
-| `subscribe` | `/subscribe/:id` | ``{ plans: "/plans", subscribe: (priceId) => `/subscribe/${priceId}`, signIn: (priceId, quantity) => `/signin?next=/subscribe/${priceId}`, testCheckout: (priceId, quantity) => `/checkout/test/${priceId}?quantity=${quantity}`, subscription: "/subscription" }``. `plans` can be null. `signIn` is the app's sign-in page, with the way back that page reads. |
+| `subscribe` | `/subscribe/:id` | ``{ plans: "/plans", subscribe: (priceId, quantity) => `/subscribe/${priceId}?quantity=${quantity}`, signIn: (priceId, quantity) => `/signin?next=/subscribe/${priceId}`, testCheckout: (priceId, quantity) => `/checkout/test/${priceId}?quantity=${quantity}`, subscription: "/subscription" }``. `plans` can be null. `signIn` is the app's sign-in page, with the way back that page reads. |
 | `test-checkout` | `/checkout/test/:id` | ``{ paid: "/subscription", canceled: (priceId, quantity) => `/subscribe/${priceId}?quantity=${quantity}` }`` |
 | `my-subscription` | `/subscription` | `{ plans: "/plans" }`, or `{ plans: null }` |
 
@@ -189,11 +189,10 @@ string), `Cents` is an integer and `At` is a `Date`.
 | `changePayoutStatus(id, status)` | Changes a payout's status, calls `onPayoutChanged` and returns the payout. |
 | `recordEvent(vendor, vendorId, kind)` | Marks a vendor event as received. True the first time, false after that. |
 | `startCheckout(priceId, quantity?)`, `payTestCheckout(priceId, quantity?)`, `switchPlan(priceId, quantity?)`, `cancelOwnSubscription()`, `resumeOwnSubscription()`, `manageAtVendor()` (each `@rpc`) | The functions the customer pages call for the signed-in user. `startCheckout` writes no row and returns `{ vendorUrl }`: the address the `checkout` hook returned, or null with no hook. It throws a `ValidationError` for a user who has a plan and a `NoPaymentProviderError` on a deploy machine with no hook. `payTestCheckout` calls `recordTestCheckout`. `switchPlan`, `cancelOwnSubscription` (at the period's end) and `resumeOwnSubscription` throw a `ValidationError` for a subscription whose `vendor` is not null and not `test`. Those four return the user's `Plan`. `manageAtVendor` returns the address the `manageUrl` hook returned, or null. |
-| `recordTestCheckout(request, now?)` | Records a paid test checkout for `{ userId, email, priceId, quantity }` and returns `{ record, isNew }` with the `Subscription`. It finds or adds the user's customer, adds an `active` subscription whose first period starts at `now`, and records that period's payment with no fee, both with the vendor `test`. A user who has a plan gets that plan's subscription with `isNew: false`, and no row is written. It throws a `ForbiddenError` when `testCheckoutOpen()` is false. |
+| `recordTestCheckout(request, now?)` | Records a paid test checkout for `{ userId, email, priceId, quantity }` and returns `{ record, isNew }` with the `Subscription`. It finds or adds the user's customer, adds an `active` subscription whose first period starts at `now`, and records that period's payment with no fee, both with the vendor `test`. A user who has a plan gets that plan's subscription with `isNew: false`. It throws a `ForbiddenError` when `testCheckoutOpen()` is false. |
 | `testCheckoutOpen()` | True when the app passed no `checkout` hook and does not run on a deploy machine. |
 | `renewTestSubscriptions(now?)` | Renews each subscription whose vendor is `test`, as of `now`, and returns `{ renewed, converted, ended }`. A period that passed gets a payment dated at its end and the next `currentPeriodEndsAt`, a `trialing` subscription whose `trialEndsAt` passed becomes `active` with its first payment, and a subscription whose `endedAt` passed becomes `canceled`, with `onPlanChanged` called. A second run at the same `now`, or a run when `testCheckoutOpen()` is false, changes no row. |
 | `RenewTestSubscriptionsJob` | A job whose `run()` calls `renewTestSubscriptions()`. |
-| `nextPeriodEnd(from, interval, anchorDay?)` | The moment a month or a year after `from`, in UTC, on the day of the month `anchorDay`, or on the month's last day when the month is shorter. |
 | `currentPlan(userId)` | The user's running subscription with its product and price as a `Plan`, or null. A subscription is running when it has a `priceId`, its status is `trialing`, `active` or `pastDue`, and `endedAt` is null or in the future. `currentPeriodEndsAt` is not read, so a period that ran out with no renewal is still a plan. |
 | `customerFor(userId)` | The customer of that user, or null. |
 | `listPlans()` | Every active price with an interval whose product is active, the lowest amount first, each a `PlanForSale` with the product's `name`, `description` and `features`. |
@@ -208,7 +207,6 @@ string), `Cents` is an integer and `At` is a `Date`.
 | `pagePayments(filter?)`, `pageSubscriptions(filter?)`, `pageCustomers(filter?)`, `pagePayouts(filter?)` | One page of `PAGE_SIZE` (25) rows with `total`, `page`, `pages` and `pageSize`. The filter has `text`, `state` or `status`, and `page`, counted from 1. |
 | `findProduct(id)`, `findPrice(id)`, `findCustomer(id)`, `findSubscription(id)`, `findPayment(id)` | The row. Throws a `NotFoundError` for an unknown id. |
 | `findProductByVendorId(vendor, vendorId)` and the same for price, customer, subscription, payment, refund and payout; `findCustomerByUserId(userId)` | The row, or undefined. |
-| `billingOptions()` | The options with their defaults. |
 | `listCatalog()` | Every product as a `CatalogProduct`: the `Product` with `url`, its address at the vendor or null, and `prices`, each a `Price` with its `url`. |
 | `saveProduct(input)` (`@rpc`) | Adds a product, or with an `id` changes it. Input: `{ id?, name, description, features, active }`. Returns the `CatalogProduct`. |
 | `addPrice(input)` (`@rpc`) | Adds a price. Input: `{ productId, amount, interval }`, with `amount` in dollars as typed, such as `"49.50"`. The amount of a price is never changed: archive the price and add another. |
@@ -218,24 +216,21 @@ string), `Cents` is an integer and `At` is a `Date`.
 | `monthlyCents(amountCents, interval, quantity?)` | The price times the quantity for a monthly price, a twelfth of that for a yearly price, 0 with no interval. |
 | `recurringCents(subscription, at?)` | `monthlyCents` of a paying subscription that has not ended at `at`, otherwise 0. It takes a row of `listSubscriptions()` or of `listSubscriptionChanges()`. |
 
-`@elements/billing/templates/<folder>` exports each template the pages are
-made of: `payment-list` (`PaymentList`), `payout-list` (`PayoutList`),
-`customer-list` (`CustomerList`), `subscription-list` (`SubscriptionList`),
-`product-card` (`ProductCard`), `revenue-summary` (`RevenueSummary`),
-`revenue-chart` (`RevenueChart`), `customer-subscriptions`
-(`CustomerSubscriptions`), `customer-activity` (`CustomerActivityList`) and
-`customer-lifetime` (`CustomerLifetimeSummary`). `PaymentList` and
-`PayoutList` take `recordsLabel`, `records` and `recordLink` for the column
-of the app's records, and `CustomerList` requires `customerLink`: a
-function, or null.
+`@elements/billing/templates/<folder>` exports each template the staff
+pages are made of, its tag the folder's name in PascalCase: `payment-list`,
+`payout-list`, `customer-list`, `subscription-list`, `product-card`,
+`revenue-summary`, `revenue-chart`, `customer-subscriptions`,
+`customer-activity` (`CustomerActivityList`) and `customer-lifetime`
+(`CustomerLifetimeSummary`). `PaymentList` and `PayoutList` take
+`recordsLabel`, `records` and `recordLink`, and `CustomerList` requires
+`customerLink`: a function, or null.
 
 ## Hooks
 
 Each hook can be `async`. Billing calls each `on` hook inside the `db.tx()`
-that writes the row, so a hook that throws undoes billing's row too. Each
-row type has its `id` and the columns of its table. A `Payment` also has
-`refundedCents` and `state`, and a `Product` has `features` and `kind`,
-all computed and not stored.
+that writes the row, so a hook that throws undoes billing's row too. A row
+type has its `id` and its table's columns. A `Payment` also has
+`refundedCents` and `state`, and a `Product` `features` and `kind`.
 
 | Hook | Called |
 |---|---|
@@ -243,13 +238,13 @@ all computed and not stored.
 | `currentUserId()` | By the customer pages and their functions. Returns the id of the signed-in user, or null. With no hook, every visitor is signed out. |
 | `currentUserEmail()` | When a checkout starts. Returns the email of the signed-in user, or null. Billing saves it on the user's customer. |
 | `checkout({ userId, email, priceId, quantity })` | By `startCheckout`. Returns the address of the vendor's checkout: a vendor package's checkout function is passed here, with the addresses the app builds for the vendor to return the browser to. With this hook the test checkout is closed. |
-| `manageUrl(userId)` | When the Manage billing button of the subscription or subscribe page is pressed. Returns the address of the user's page at the vendor, or null. |
+| `manageUrl(userId)` | When the subscription or subscribe page loads for a subscription a vendor bills, and when its Manage billing button is pressed. Returns the address of the user's page at the vendor, or null. |
 | `onPaid(payment: Payment)` | The first time a payment is recorded. Billing sends no receipt: an app that wants one schedules a job in this hook that sends the email. |
 | `onRefunded(refund: Refund, payment: Payment)` | The first time a refund is recorded. |
 | `onPayout(payout: Payout)` | The first time a payout is recorded. |
 | `onPayoutChanged({ payout, previousStatus })` | When `changePayoutStatus` changes a payout's status, so an app reverses what it posted for a payout that failed. |
 | `onSubscriptionChanged(subscription: Subscription)` | When a subscription is added, and when its status, price, quantity or one of its dates changes. |
-| `onPlanChanged({ userId, previous, current })` | When a write changes the result of `currentPlan(userId)`. `previous` and `current` are a `Plan` or null. The app creates what the user bought when `previous` is null, and takes it away when `current` is null. It is called once when the user asks to cancel, with `current.canceledAt` set, and again with `current` null when a write ends the subscription. Not called for a customer whose `userId` is null. |
+| `onPlanChanged({ userId, previous, current })` | When a write changes the result of `currentPlan(userId)`. `previous` and `current` are a `Plan` or null. The app creates what the user bought when `previous` is null, and takes it away when `current` is null. A cancel calls it with `current.canceledAt` set, and the write that ends the subscription with `current` null. Not called for a customer whose `userId` is null. |
 | `onProductSaved(product: Product)` | When the products page adds or changes a product. |
 | `onPriceSaved(price: Price)` | When the products page adds, archives or restores a price. |
 | `productUrl(product)`, `priceUrl(price)` | For each row of the products page. Returns the address of the row's page at the vendor, or null. |
@@ -276,17 +271,26 @@ Routes lists the folders with their `links`.
 - Every page writes `data.title` as its heading, so an app that names a
   page differently passes `{ ...load(req, res), title: "Revenue" }`.
 - The plans page is open to a visitor, and its `load` calls no `authorize`.
-  `interval=month` or `interval=year` in the query chooses the price each
-  row shows.
+  It draws the plans as columns, and `interval=month` or `interval=year` in
+  the query chooses the price each shows. Three members of its data are
+  null from `load`, and an app's route sets them: `intro`, a sentence under
+  the heading, `unit`, and `recommendedProductId`, the product marked
+  Recommended, whose button is the one filled button of the page.
 - The `load` of the subscribe and test checkout pages reads the price from
   `req.params.id` and `quantity` from the query, and throws a
   `NotFoundError` for a price that is not sold. The subscribe page shows a
   visitor the price and a button to `links.signIn`. For a user who has a
-  plan, its button switches the plan and starts no checkout.
+  plan, its button switches the plan and starts no checkout. Its link back
+  to `links.plans` reads `data.backText`, "Plans" from `load`.
 - An app that sells a price by the seat passes
-  `{ ...load(req, res), quantityLabel: "Seats" }` to the subscribe and
-  subscription pages, and the subscribe page then asks how many. With the
-  `null` that `load` returns, one is sold.
+  `{ ...load(req, res), quantityLabel: "Seats", unit: "seat" }` to the
+  subscribe, test checkout and subscription pages. The subscribe page then
+  asks how many, and each price reads "$299 a seat, each month". With the
+  nulls `load` returns, one is sold and a price reads "$299 a month".
+- For a subscription a vendor bills, the `load` of the subscribe and
+  subscription pages calls `manageUrl`. With no address the page has no
+  Manage billing button and one line, `data.vendorNote`, which an app's
+  route replaces to say who to write to, or sets to "".
 - The test checkout page's `load` throws a `NotFoundError` when
   `testCheckoutOpen()` is false. The test checkout starts no trial: billing
   keeps no trial length for a price, so the vendor's checkout starts a
