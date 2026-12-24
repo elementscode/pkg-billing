@@ -1,4 +1,4 @@
-import { NotFoundError, ValidationError, isDeployMachine } from "@elements/app";
+import { ForbiddenError, NotFoundError, ValidationError, isDeployMachine } from "@elements/app";
 import { authorizeOwn, currentEmail, hasVendor, vendorCheckout, vendorManage } from "./configure";
 import { CheckoutStart, Plan, isOwnRecord } from "./models";
 import {
@@ -10,7 +10,7 @@ import {
   resumeSubscriptionRecord,
   trialDaysFor,
 } from "./services";
-import { NoPaymentProviderError, recordTestCheckout } from "./test-checkout";
+import { NoPaymentProviderError, recordTestCheckout, testCheckoutOpen } from "./test-checkout";
 
 /**
  * What a customer does with their own subscription, from the subscribe,
@@ -36,6 +36,22 @@ async function planOfUser(userId: string): Promise<Plan> {
 function requireOwnRecord(plan: Plan): void {
   if (!isOwnRecord(plan.vendor)) {
     throw new ValidationError("This subscription is billed by the payment provider, and is changed there.");
+  }
+}
+
+/*
+ * Refuses a change that would give a customer something they have not paid
+ * for. A subscription in billing's own record is charged by nobody: it is a
+ * test subscription, or one staff gave or invoice. A move to another price
+ * or quantity, and a resume after a cancel, deliver a plan through
+ * `onPlanChanged` with no payment. So a customer makes those two changes
+ * only while the test checkout is open, on a development machine with no
+ * payment vendor. Anywhere else staff make them, with
+ * `changeSubscriptionPlan` and `resumeSubscription`.
+ */
+function requireTestCheckout(): void {
+  if (!testCheckoutOpen()) {
+    throw new ForbiddenError();
   }
 }
 
@@ -106,7 +122,8 @@ export async function payTestCheckout(priceId: string, quantity: number = 1): Pr
  * Moves the signed-in user's subscription to another price or quantity
  * through changeSubscriptionPlan, and returns their plan. A subscription a
  * vendor bills is refused with a ValidationError: it is changed at the
- * vendor.
+ * vendor. When the test checkout is closed it throws a ForbiddenError,
+ * because the move charges nothing.
  *
  * @rpc
  */
@@ -115,6 +132,7 @@ export async function switchPlan(priceId: string, quantity: number = 1): Promise
   const plan = await planOfUser(userId);
 
   requireOwnRecord(plan);
+  requireTestCheckout();
 
   await changeSubscriptionPlan(plan.subscriptionId, String(priceId), quantityOf(quantity));
 
@@ -144,7 +162,8 @@ export async function cancelOwnSubscription(): Promise<Plan | null> {
 /**
  * Undoes the signed-in user's cancel, as `resumeSubscription(id)` does, and
  * returns their plan, which renews again. A subscription a vendor bills is
- * refused with a ValidationError.
+ * refused with a ValidationError. When the test checkout is closed it
+ * throws a ForbiddenError, because the plan would run on with no payment.
  *
  * @rpc
  */
@@ -153,6 +172,7 @@ export async function resumeOwnSubscription(): Promise<Plan | null> {
   const plan = await planOfUser(userId);
 
   requireOwnRecord(plan);
+  requireTestCheckout();
 
   await resumeSubscriptionRecord(plan.subscriptionId);
 

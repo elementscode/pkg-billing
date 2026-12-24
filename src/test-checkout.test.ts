@@ -543,6 +543,77 @@ test("the test checkout and a customer's own subscription", () => {
     equal((await resumeSubscription(id)).canceledAt, null);
   });
 
+  test("a customer cannot move or resume a subscription nobody charges once the test checkout is closed", async () => {
+    const prices = catalog();
+    const ada = upsertCustomer({ userId: U1, email: "ada@example.com" });
+    const grace = upsertCustomer({ userId: U2, email: "grace@example.com" });
+
+    start();
+
+    // A plan staff gave: no vendor bills it.
+    const given = await upsertSubscription({
+      customerId: ada.id,
+      priceId: prices.month,
+      status: SubscriptionStatus.Active,
+      currentPeriodEndsAt: new Date(Date.now() + 30 * DAY),
+    });
+
+    // A subscription the test checkout made on a development machine.
+    const tested = await upsertSubscription({
+      customerId: grace.id,
+      priceId: prices.month,
+      status: SubscriptionStatus.Active,
+      currentPeriodEndsAt: new Date(Date.now() + 30 * DAY),
+      vendor: TEST_VENDOR,
+      vendorId: "test_h1",
+    });
+
+    // Staff cancel both at the end of the period.
+    await cancelSubscription(given.id, { at: "periodEnd" });
+    await cancelSubscription(tested.id, { at: "periodEnd" });
+
+    const givenStored = findSubscription(given.id);
+    const testedStored = findSubscription(tested.id);
+
+    for (const [user, stored] of [[U1, givenStored], [U2, testedStored]] as const) {
+      start(user);
+
+      await onDeployMachine(async () => {
+        equal(testCheckoutOpen(), false);
+        equal(await thrownClass(() => switchPlan(prices.other, 9999)), ForbiddenError);
+        equal(await thrownClass(() => resumeOwnSubscription()), ForbiddenError);
+
+        // The pages draw neither button.
+        const mine = await loadMySubscription(asking(""), RES);
+        const page = new MySubscription({ data: mine, links: { plans: "/x-plans" } }).toHtml();
+
+        equal(mine.canSwitch, false);
+        equal(page.includes("Resume subscription"), false);
+        equal(page.includes("Switch plan"), false);
+        equal((await loadSubscribe(asking(prices.other), RES)).canSwitch, false);
+      });
+
+      // An app with a payment vendor, on a development machine.
+      configure({}, { ...noVendor(), checkout: () => "https://pay.example/session_h1" });
+
+      equal(testCheckoutOpen(), false);
+      equal(await thrownClass(() => switchPlan(prices.other, 9999)), ForbiddenError);
+      equal(await thrownClass(() => resumeOwnSubscription()), ForbiddenError);
+
+      equal(findSubscription(stored.id), stored);
+      equal(plans.length, 0);
+      equal(changed.length, 0);
+    }
+
+    // Staff still make both changes.
+    start();
+
+    await onDeployMachine(async () => {
+      equal((await resumeSubscription(given.id)).canceledAt, null);
+      equal((await changeSubscriptionPlan(given.id, prices.other, 2)).priceId, prices.other);
+    });
+  });
+
   test("with no authorize hook every customer function refuses, and nobody signed in is an AuthError", async () => {
     const prices = catalog();
 

@@ -3,6 +3,7 @@ import { authorizeOwn, vendorManage } from "../../configure";
 import { VENDOR_NOTE } from "../../format";
 import { CustomerActivity, Plan, isOwnRecord } from "../../models";
 import { customerFor, listCustomerActivity, planOf } from "../../services";
+import { testCheckoutOpen } from "../../test-checkout";
 
 /** How many payments and refunds the page lists, the newest first. */
 export const PAYMENTS_SHOWN = 12;
@@ -34,6 +35,13 @@ export interface MySubscriptionData {
    * other words, such as who to write to, or "" for no line.
    */
   vendorNote: string;
+
+  /**
+   * Whether the user switches or resumes a plan no vendor bills: true while
+   * the test checkout is open. The page draws its Switch plan and Resume
+   * subscription buttons only then. Anywhere else staff make the change.
+   */
+  canSwitch: boolean;
   quantityLabel: string | null;
 
   /**
@@ -76,6 +84,7 @@ export default function load(req: Request, res: Response): MySubscriptionData {
     vendorBilled,
     canManage: vendorBilled && vendorManage(userId) !== null,
     vendorNote: VENDOR_NOTE,
+    canSwitch: testCheckoutOpen(),
     quantityLabel: null,
     unit: null,
     payments: customer ? listCustomerActivity(customer.id, PAYMENTS_SHOWN) : [],

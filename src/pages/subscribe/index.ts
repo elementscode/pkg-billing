@@ -4,6 +4,7 @@ import { VENDOR_NOTE } from "../../format";
 import { BillingAction, Plan, PlanForSale, isOwnRecord } from "../../models";
 import { queryValue } from "../../query";
 import { findPlanForSale, listPlans, planOf, quantityOf, trialDaysFor } from "../../services";
+import { testCheckoutOpen } from "../../test-checkout";
 
 /**
  * What the subscribe page shows: the price a person chose, and what they
@@ -43,6 +44,13 @@ export interface SubscribeData {
    * other words, such as who to write to, or "" for no line.
    */
   vendorNote: string;
+
+  /**
+   * Whether the user switches a plan no vendor bills: true while the test
+   * checkout is open. The page draws its Switch plan button only then.
+   * Anywhere else staff make the change.
+   */
+  canSwitch: boolean;
 
   /**
    * The days of trial the subscription starts with, or null: for a product
@@ -122,6 +130,7 @@ export default function load(req: Request, res: Response): SubscribeData {
     vendorBilled,
     canManage: vendorBilled && userId !== null && vendorManage(userId) !== null,
     vendorNote: VENDOR_NOTE,
+    canSwitch: testCheckoutOpen(),
     trialDays: current === null ? trialDaysFor(userId, plan) : null,
     backText: "Plans",
     unit: null,

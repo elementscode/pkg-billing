@@ -172,7 +172,7 @@ async function manage(state: SubscribeState): Promise<void> {
         View subscription
       </ButtonLink>
 
-      <Button e:if={data.current !== null && !data.vendorBilled && !isCurrent(data, state)}
+      <Button e:if={data.current !== null && !data.vendorBilled && data.canSwitch && !isCurrent(data, state)}
               variant="primary" loading={state.busy} onclick={() => change(data, links, state)}>
         Switch plan
       </Button>
@@ -188,7 +188,8 @@ async function manage(state: SubscribeState): Promise<void> {
       <p e:if={data.current !== null && !data.vendorBilled && isCurrent(data, state)} class="billing-subscribe-note">
         This is your plan.
       </p>
-      <p e:if={data.current !== null && !data.vendorBilled && !isCurrent(data, state)} class="billing-subscribe-note">
+      <p e:if={data.current !== null && !data.vendorBilled && data.canSwitch && !isCurrent(data, state)}
+         class="billing-subscribe-note">
         {switchNote(data)}
       </p>
       <p e:if={data.vendorBilled && data.vendorNote !== ""} class="billing-subscribe-note">{data.vendorNote}</p>

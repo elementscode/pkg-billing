@@ -198,7 +198,8 @@ async function manage(state: SubscriptionState): Promise<void> {
           {data.vendorNote}
         </p>
 
-        <ButtonLink e:if={!data.vendorBilled && links.plans !== null} href={links.plans ?? ""} variant="outline">
+        <ButtonLink e:if={!data.vendorBilled && data.canSwitch && links.plans !== null}
+                    href={links.plans ?? ""} variant="outline">
           Switch plan
         </ButtonLink>
 
@@ -207,7 +208,7 @@ async function manage(state: SubscriptionState): Promise<void> {
           Cancel subscription
         </Button>
 
-        <Button e:if={!data.vendorBilled && data.plan?.canceledAt} variant="primary"
+        <Button e:if={!data.vendorBilled && data.canSwitch && data.plan?.canceledAt} variant="primary"
                 class="billing-my-subscription-main" loading={state.busy} onclick={() => resume(data, state)}>
           Resume subscription
         </Button>
