@@ -1,0 +1,100 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  /* The two choices of interval, side by side at the end of the header. */
+  .billing-plans-intervals {
+    display: flex;
+    gap: var(--space-1);
+  }
+
+  /* The plans are the rows of one list, with a hairline over each row and
+     under the last. */
+  .billing-plans-rows {
+    margin: 0;
+    padding: 0;
+    border-bottom: 1px solid var(--rule);
+    list-style: none;
+  }
+
+  /* One plan: what it is, then its price, then its button. The price and
+     the button keep their width, so they line up down the list. */
+  .billing-plans-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 16rem 9rem;
+    align-items: start;
+    gap: var(--space-4) var(--space-8);
+    padding-block: var(--space-6);
+    border-top: 1px solid var(--rule);
+  }
+
+  .billing-plans-name {
+    margin: 0;
+    font-size: var(--text-lg);
+  }
+
+  .billing-plans-description {
+    max-width: 34em;
+    margin: var(--space-1) 0 0;
+    color: var(--ink-soft);
+  }
+
+  .billing-plans-features {
+    margin: var(--space-3) 0 0;
+    padding-inline-start: var(--space-5);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  .billing-plans-price {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+    margin: 0;
+  }
+
+  .billing-plans-amount {
+    font-size: var(--text-2xl);
+    font-weight: var(--weight-semibold);
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .billing-plans-unit {
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  /* What a year saves takes a line of its own under the price. The line is
+     held when it is empty, so every row is the same height in both
+     intervals. */
+  .billing-plans-saving {
+    flex-basis: 100%;
+    min-height: calc(var(--leading-body) * 1em);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  /* The button at the row's end, with "Your plan" over it for the plan the
+     user has. */
+  .billing-plans-action {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+
+  .billing-plans-yours {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  /* On a phone the three parts of a row are one under another. */
+  @media (max-width: 44rem) {
+    .billing-plans-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

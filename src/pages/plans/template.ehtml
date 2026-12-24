@@ -1,0 +1,95 @@
+import "./style.css";
+import type { PlansData, PlansLinks } from "./index";
+import { ButtonLink } from "@elements/ui/button";
+import { Empty } from "@elements/ui/empty";
+import { PageHeader } from "@elements/ui/page-header";
+import { intervalName, money } from "../../format";
+import { PlanChoice, PlanForSale, PriceInterval } from "../../models";
+
+/* The price a row shows: the one of the page's interval, or the product's
+   other price when it is not sold that way. */
+function offer(choice: PlanChoice, data: PlansData): PlanForSale | null {
+  if (data.interval === PriceInterval.Year) {
+    return choice.yearly ?? choice.monthly;
+  }
+
+  return choice.monthly ?? choice.yearly;
+}
+
+/* What a year costs less than twelve months, or "" when it costs no less. */
+function saving(choice: PlanChoice, shown: PlanForSale): string {
+  if (shown.interval !== PriceInterval.Year || choice.monthly === null) {
+    return "";
+  }
+
+  const cents = choice.monthly.amountCents * 12 - shown.amountCents;
+
+  return cents > 0 ? `${money(cents, shown.currency)} less than twelve months` : "";
+}
+
+/**
+ * The whole content of billing's plans page: one row for each product that
+ * is sold, with its description, its features, its price and one button.
+ * The button leads to the subscribe page for the price the row shows. A
+ * signed-in user's own plan is marked in words, and its button leads to
+ * their subscription. data is what the page's load function returns, and
+ * links is where the app routes the subscribe and subscription pages.
+ */
+<Plans (
+  data: PlansData,
+  links: PlansLinks,
+)>
+  <div class="billing-plans stack is-xl">
+    <PageHeader title={data.title}>
+      <nav e:if={data.bothIntervals} slot="actions" class="billing-plans-intervals" aria-label="Billing interval">
+        <ButtonLink href="?interval=month" size="sm"
+                    variant={data.interval === PriceInterval.Month ? "secondary" : "ghost"}
+                    aria-current={data.interval === PriceInterval.Month ? "true" : undefined}>
+          Monthly
+        </ButtonLink>
+        <ButtonLink href="?interval=year" size="sm"
+                    variant={data.interval === PriceInterval.Year ? "secondary" : "ghost"}
+                    aria-current={data.interval === PriceInterval.Year ? "true" : undefined}>
+          Yearly
+        </ButtonLink>
+      </nav>
+    </PageHeader>
+
+    <Empty e:if={data.choices.length === 0} variant="outline" class="flex-none"
+           title="No plans yet." description="Plans show here once a product has a monthly or yearly price." />
+
+    <ul e:if={data.choices.length > 0} class="billing-plans-rows">
+      <li e:for={choice of data.choices} class="billing-plans-row">
+        <div class="billing-plans-about">
+          <h2 class="billing-plans-name">{choice.name}</h2>
+          <p e:if={choice.description !== null} class="billing-plans-description">{choice.description}</p>
+          <ul e:if={choice.features.length > 0} class="billing-plans-features">
+            <li e:for={feature of choice.features}>{feature}</li>
+          </ul>
+        </div>
+
+        <p class="billing-plans-price">
+          <span class="billing-plans-amount">{money(offer(choice, data)?.amountCents ?? 0, offer(choice, data)?.currency)}</span>
+          <span class="billing-plans-unit">{intervalName(offer(choice, data)?.interval ?? null)}</span>
+          <span class="billing-plans-saving">{offer(choice, data) ? saving(choice, offer(choice, data) as PlanForSale) : ""}</span>
+        </p>
+
+        <div class="billing-plans-action">
+          <span e:if={choice.productId === data.currentProductId} class="billing-plans-yours">Your plan</span>
+          <ButtonLink e:if={choice.productId === data.currentProductId && links.subscription !== null}
+                      href={links.subscription ?? ""} variant="outline">
+            Manage
+          </ButtonLink>
+          <ButtonLink e:if={choice.productId !== data.currentProductId && data.currentProductId !== null}
+                      href={links.subscribe(offer(choice, data)?.priceId ?? "")} variant="outline">
+            Switch
+          </ButtonLink>
+          <ButtonLink e:if={data.currentProductId === null}
+                      href={links.subscribe(offer(choice, data)?.priceId ?? "")} variant="primary">
+            Subscribe
+          </ButtonLink>
+        </div>
+      </li>
+    </ul>
+  </div>
+</Plans>

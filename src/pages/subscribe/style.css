@@ -1,0 +1,41 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  /* The page is one narrow column: what is bought, then the button. */
+  .billing-subscribe {
+    max-width: 32rem;
+  }
+
+  .billing-subscribe-quantity {
+    max-width: 12rem;
+  }
+
+  .billing-subscribe-other {
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+
+  /* The button, with the sentence about it beside it. */
+  .billing-subscribe-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3) var(--space-5);
+  }
+
+  .billing-subscribe-note {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  /* The line that says why the button was refused. It is always there and
+     keeps its height when it is empty, so a refusal moves nothing. */
+  .billing-subscribe-error {
+    min-height: calc(var(--leading-body) * 1em);
+    margin: 0;
+    color: var(--danger-ink);
+  }
+}

@@ -1,0 +1,193 @@
+import "./style.css";
+import type { SubscribeData, SubscribeLinks } from "./index";
+import { redirect } from "@elements/app";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { DetailItem, DetailList } from "@elements/ui/detail-list";
+import { Field } from "@elements/ui/field";
+import { NumberInput } from "@elements/ui/number-input";
+import { PageHeader } from "@elements/ui/page-header";
+import { day, intervalName, money } from "../../format";
+import { PlanForSale } from "../../models";
+import { manageAtVendor, startCheckout, switchPlan } from "../../subscribe";
+
+/** What the page keeps for itself: the quantity, and the state of its button. */
+interface SubscribeState {
+  quantity: number | null;
+  busy: boolean;
+  error: string;
+}
+
+/* The quantity that is bought: what the field holds, or 1 while it is empty. */
+function count(state: SubscribeState): number {
+  return state.quantity ?? 1;
+}
+
+function price(plan: PlanForSale): string {
+  return `${money(plan.amountCents, plan.currency)} ${intervalName(plan.interval)}`;
+}
+
+function total(data: SubscribeData, state: SubscribeState): string {
+  return `${money(data.plan.amountCents * count(state), data.plan.currency)} ${intervalName(data.plan.interval)}`;
+}
+
+/* True when the price and the quantity are the ones the user's plan has. */
+function isCurrent(data: SubscribeData, state: SubscribeState): boolean {
+  return data.current !== null
+    && data.current.priceId === data.plan.priceId
+    && data.current.quantity === count(state);
+}
+
+/* What a switch does and when the new price is first charged. */
+function switchNote(data: SubscribeData): string {
+  const next = data.current?.currentPeriodEndsAt ?? null;
+
+  if (data.current?.canceledAt || next === null) {
+    return "Your plan changes now.";
+  }
+
+  return `Your plan changes now. The new price is charged from ${day(next)}.`;
+}
+
+/* Starts the checkout, then leaves for the vendor's page or for the test
+   checkout. The button is ready again before the browser leaves, so a
+   person who comes back finds a button that works. A second press while
+   the first is running does nothing. */
+async function begin(data: SubscribeData, links: SubscribeLinks, state: SubscribeState): Promise<void> {
+  if (state.busy) {
+    return;
+  }
+
+  state.busy = true;
+  state.error = "";
+
+  try {
+    const started = await startCheckout(data.plan.priceId, count(state));
+
+    state.busy = false;
+    redirect(started.vendorUrl ?? links.testCheckout(data.plan.priceId, count(state)));
+  } catch (e) {
+    state.error = (e as Error).message;
+    state.busy = false;
+  }
+}
+
+/* Moves the user's plan to the price and the quantity, then opens their subscription. */
+async function change(data: SubscribeData, links: SubscribeLinks, state: SubscribeState): Promise<void> {
+  if (state.busy) {
+    return;
+  }
+
+  state.busy = true;
+  state.error = "";
+
+  try {
+    await switchPlan(data.plan.priceId, count(state));
+
+    state.busy = false;
+    redirect(links.subscription);
+  } catch (e) {
+    state.error = (e as Error).message;
+    state.busy = false;
+  }
+}
+
+/* Opens the user's page at the vendor that bills their plan. */
+async function manage(state: SubscribeState): Promise<void> {
+  if (state.busy) {
+    return;
+  }
+
+  state.busy = true;
+  state.error = "";
+
+  try {
+    const url = await manageAtVendor();
+
+    state.busy = false;
+
+    if (url === null) {
+      state.error = "The payment provider has no page for this subscription.";
+
+      return;
+    }
+
+    redirect(url);
+  } catch (e) {
+    state.error = (e as Error).message;
+    state.busy = false;
+  }
+}
+
+/**
+ * The whole content of billing's subscribe page: the plan that was chosen,
+ * its price, the quantity when the app sells by the seat, the total, and
+ * one button. For a visitor the button leads to sign in. For a user with
+ * no plan it starts the checkout. For a user with a plan it switches the
+ * plan, or opens the vendor's page when a vendor bills the plan. data is
+ * what the page's load function returns, and links is where the app routes
+ * the pages this one leads to.
+ */
+<Subscribe (
+  data: SubscribeData,
+  links: SubscribeLinks,
+  private state: SubscribeState = { quantity: data.quantity, busy: false, error: "" },
+)>
+  <div class="billing-subscribe stack is-lg">
+    <PageHeader title={data.title} backHref={links.plans ?? ""} backText="Plans" />
+
+    <DetailList columns={1} layout="inline" class="billing-subscribe-summary">
+      <DetailItem label="Plan" value={data.plan.name} />
+      <DetailItem label="Price" value={price(data.plan)} numeric />
+      <DetailItem e:if={data.quantityLabel !== null} label={data.quantityLabel ?? ""} value={count(state)} />
+      <DetailItem label="Total" value={total(data, state)} numeric />
+    </DetailList>
+
+    <Field e:if={data.quantityLabel !== null} label={data.quantityLabel ?? ""} class="billing-subscribe-quantity">
+      <NumberInput value={state.quantity} min={1} max={9999} name="quantity" />
+    </Field>
+
+    <p e:if={data.other !== null} class="billing-subscribe-other">
+      <a href={links.subscribe(data.other?.priceId ?? "")}>
+        Pay {intervalName(data.other?.interval ?? null)} instead, {money(data.other?.amountCents ?? 0, data.other?.currency)}
+      </a>
+    </p>
+
+    <div class="billing-subscribe-actions">
+      <ButtonLink e:if={!data.signedIn} variant="primary"
+                  href={links.signIn(data.plan.priceId, count(state))}>
+        Sign in to subscribe
+      </ButtonLink>
+
+      <Button e:if={data.signedIn && data.current === null} variant="primary" loading={state.busy}
+              onclick={() => begin(data, links, state)}>
+        Continue to payment
+      </Button>
+
+      <ButtonLink e:if={data.current !== null && !data.vendorBilled && isCurrent(data, state)}
+                  variant="outline" href={links.subscription}>
+        View subscription
+      </ButtonLink>
+
+      <Button e:if={data.current !== null && !data.vendorBilled && !isCurrent(data, state)}
+              variant="primary" loading={state.busy} onclick={() => change(data, links, state)}>
+        Switch plan
+      </Button>
+
+      <Button e:if={data.vendorBilled} variant="primary" loading={state.busy} onclick={() => manage(state)}>
+        Manage billing
+      </Button>
+
+      <p e:if={data.current !== null && !data.vendorBilled && isCurrent(data, state)} class="billing-subscribe-note">
+        This is your plan.
+      </p>
+      <p e:if={data.current !== null && !data.vendorBilled && !isCurrent(data, state)} class="billing-subscribe-note">
+        {switchNote(data)}
+      </p>
+      <p e:if={data.vendorBilled} class="billing-subscribe-note">
+        Your plan is billed by the payment provider, and is changed there.
+      </p>
+    </div>
+
+    <p class="billing-subscribe-error" role="alert">{state.error}</p>
+  </div>
+</Subscribe>

@@ -1,0 +1,85 @@
+import "./style.css";
+import type { TestCheckoutData, TestCheckoutLinks } from "./index";
+import { redirect } from "@elements/app";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { DetailItem, DetailList } from "@elements/ui/detail-list";
+import { intervalName, money } from "../../format";
+import { payTestCheckout } from "../../subscribe";
+
+/** The state of the Pay button, and why it was refused or "". */
+interface PayState {
+  busy: boolean;
+  error: string;
+}
+
+function price(data: TestCheckoutData): string {
+  return `${money(data.plan.amountCents, data.plan.currency)} ${intervalName(data.plan.interval)}`;
+}
+
+/* Records the test payment, then leaves for the page the app named. The
+   button is ready again before the browser leaves. A second press while
+   the first is running does nothing, and one that reaches the server
+   records nothing more. */
+async function pay(data: TestCheckoutData, links: TestCheckoutLinks, state: PayState): Promise<void> {
+  if (state.busy) {
+    return;
+  }
+
+  state.busy = true;
+  state.error = "";
+
+  try {
+    await payTestCheckout(data.plan.priceId, data.quantity);
+
+    state.busy = false;
+    redirect(links.paid);
+  } catch (e) {
+    state.error = (e as Error).message;
+    state.busy = false;
+  }
+}
+
+/**
+ * The whole content of billing's test checkout page, which stands where a
+ * payment vendor's page would while the app has no vendor. It says that no
+ * card is charged, shows the plan and the amount, and has two buttons. Pay
+ * records the subscription and its first payment and leads to `links.paid`.
+ * Cancel leads back to the subscribe page and writes nothing. data is what
+ * the page's load function returns.
+ */
+<TestCheckout (
+  data: TestCheckoutData,
+  links: TestCheckoutLinks,
+  private state: PayState = { busy: false, error: "" },
+)>
+  <div class="billing-test-checkout">
+    <p class="billing-test-checkout-flag">Test payment: no card is charged</p>
+
+    <div class="billing-test-checkout-body">
+      <h1 class="billing-test-checkout-title">{data.title}</h1>
+
+      <DetailList columns={1} layout="inline">
+        <DetailItem label="Plan" value={data.plan.name} />
+        <DetailItem label="Price" value={price(data)} numeric />
+        <DetailItem e:if={data.quantity !== 1} label="Quantity" value={data.quantity} />
+        <DetailItem label="Total today" value={money(data.totalCents, data.plan.currency)} numeric />
+      </DetailList>
+
+      <p e:if={data.subscribed} class="billing-test-checkout-note">You already have a plan, so there is nothing to pay.</p>
+
+      <div class="billing-test-checkout-actions">
+        <Button e:if={!data.subscribed} variant="primary" block loading={state.busy}
+                onclick={() => pay(data, links, state)}>
+          Pay {money(data.totalCents, data.plan.currency)}
+        </Button>
+        <ButtonLink e:if={data.subscribed} variant="primary" block href={links.paid}>View subscription</ButtonLink>
+        <ButtonLink e:if={!data.subscribed} variant="ghost" block
+                    href={links.canceled(data.plan.priceId, data.quantity)}>
+          Cancel
+        </ButtonLink>
+      </div>
+
+      <p class="billing-test-checkout-error" role="alert">{state.error}</p>
+    </div>
+  </div>
+</TestCheckout>

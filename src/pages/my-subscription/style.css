@@ -1,0 +1,31 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  /* The buttons of the plan, side by side, and one under another when the
+     page is too narrow for both. */
+  .billing-my-subscription-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  /* The line that says why a button was refused. It is always there and
+     keeps its height when it is empty, so a refusal moves nothing. */
+  .billing-my-subscription-error {
+    min-height: calc(var(--leading-body) * 1em);
+    margin: 0;
+    color: var(--danger-ink);
+  }
+
+  /* A payment keeps what it was for and its amount on one line at phone width. */
+  .billing-my-subscription-payment {
+    --item-content-min: 7rem;
+  }
+
+  .billing-my-subscription-amount {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}
