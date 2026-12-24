@@ -1,3 +1,5 @@
+import { isEmailAddress as isOneMailbox } from "@elements/app";
+
 /** The longest email address billing stores, in characters. */
 export const EMAIL_MAX_LENGTH = 254;
 
@@ -31,11 +33,14 @@ function isSpaceOrControl(code: number): boolean {
  * The length is checked first, and the text is then read once from left to
  * right, so the time it takes grows with the length and no faster.
  *
- * It is billing's one check of an address. Its body becomes a call to
- * `isEmailAddress` of `@elements/app` once the installed app exports it.
+ * It is billing's one check of an address. `isEmailAddress` of
+ * `@elements/app` decides that the text is one mailbox. It allows a name
+ * with the address, as in "Ada <ada@example.com>", and a domain with no
+ * dot, and billing stores the address alone and gives it to a payment
+ * vendor, so the characters and the domain are checked here as well.
  */
 export function isEmailAddress(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > EMAIL_MAX_LENGTH) {
+  if (typeof value !== "string" || value.length === 0 || value.length > EMAIL_MAX_LENGTH || !isOneMailbox(value)) {
     return false;
   }
 
