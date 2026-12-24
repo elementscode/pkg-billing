@@ -173,9 +173,9 @@ billing.configure({}, {
 });
 ```
 
-The saas scaffold shows this package in a full app:
-`apps/saas/setup/packages.ts` and
-`apps/saas/app/pages/billing/customers/template.ehtml`.
+`elements scaffold show saas` describes the saas scaffold, which uses this
+package in `setup/packages.ts` and
+`app/pages/billing/customers/template.ehtml`.
 
 ## Exports
 
