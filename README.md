@@ -254,7 +254,7 @@ billing's row too. A `Payment`, `Refund`, `Payout`, `Subscription`,
 | Hook | Called |
 |---|---|
 | `authorize(action: BillingAction)` | Before every page's `load` and every function under "Permissions". Only `true` allows. With no hook, billing refuses every action. An error the hook throws, such as `AuthError`, reaches the caller unchanged. |
-| `onPaid(payment: Payment)` | The first time a payment is recorded, with `grossCents`, `feeCents` and `netCents` set. Billing sends no receipt. |
+| `onPaid(payment: Payment)` | The first time a payment is recorded, with `grossCents`, `feeCents` and `netCents` set. Billing sends no receipt: an app that wants one schedules a job in this hook that calls `email()` of `@elements/app`, or `send` of `@elements/email`. |
 | `onRefunded(refund: Refund, payment: Payment)` | The first time a refund is recorded. |
 | `onPayout(payout: Payout)` | The first time a payout is recorded. |
 | `onPayoutChanged({ payout, previousStatus })` | When `changePayoutStatus` changes a payout's status, so an app reverses what it posted for a payout that failed. |
