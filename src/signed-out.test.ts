@@ -1,4 +1,4 @@
-import { AuthError, ForbiddenError, Request, Response, db, equal, session, test } from "@elements/app";
+import { AuthError, Request, Response, db, equal, session, test } from "@elements/app";
 import { addPrice, saveProduct, setPriceActive } from "./catalog";
 import { authorize, authorizeAsync, configure } from "./configure";
 import * as api from "./index";
@@ -189,9 +189,9 @@ function functionsOf(module: Record<string, unknown>): string[] {
     .sort();
 }
 
-/* Whether the class is one of the two a refusal is thrown with. */
+/* Whether the class is the one a request with no signed-in user is refused with. */
 function isRefusal(thrown: unknown): boolean {
-  return thrown === ForbiddenError || thrown === AuthError;
+  return thrown === AuthError;
 }
 
 test("signed out, with a hook that allows everything", () => {
@@ -226,8 +226,8 @@ test("signed out, with a hook that allows everything", () => {
       BillingAction.ManageSubscriptions,
       BillingAction.ManageOwnSubscription,
     ]) {
-      equal([action, await thrownClass(() => authorize(action))], [action, ForbiddenError]);
-      equal([action, await thrownClass(() => authorize(action, { userId: null }))], [action, ForbiddenError]);
+      equal([action, await thrownClass(() => authorize(action))], [action, AuthError]);
+      equal([action, await thrownClass(() => authorize(action, { userId: null }))], [action, AuthError]);
     }
 
     equal(asked, 0);
@@ -242,12 +242,12 @@ test("signed out, with a hook that allows everything", () => {
 
     for (const [name, load] of Object.entries(pages(made))) {
       if (name !== "plans") {
-        equal([name, await thrownClass(load)], [name, ForbiddenError]);
+        equal([name, await thrownClass(load)], [name, AuthError]);
       }
     }
 
     for (const [name, call] of Object.entries(checked(made))) {
-      equal([name, await thrownClass(call)], [name, ForbiddenError]);
+      equal([name, await thrownClass(call)], [name, AuthError]);
     }
 
     equal(asked, 0);

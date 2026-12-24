@@ -173,8 +173,9 @@ export function billingHooks(): BillingHooks {
  * from the database refuses before anything is loaded or written. A hook
  * that returns false, another value or nothing is refused with a
  * ForbiddenError, and so is an app that passed no hook. An error the hook
- * throws is thrown on unchanged. With nobody signed in billing refuses
- * with a ForbiddenError and does not call the hook.
+ * throws is thrown on unchanged. With nobody signed in billing throws an
+ * AuthError, which an app's guard sends to sign in, and does not call the
+ * hook.
  *
  * @server
  * @redirect to=authorizeAsync
@@ -196,7 +197,7 @@ export async function authorizeAsync(action: BillingAction, about: BillingReques
   // Nobody is signed in, so billing refuses and the hook is not asked: a
   // hook never decides for a request that has no user.
   if (!PUBLIC_ACTIONS.has(action) && !session.isLoggedIn()) {
-    throw new ForbiddenError();
+    throw new AuthError();
   }
 
   if (!hooks.authorize) {
