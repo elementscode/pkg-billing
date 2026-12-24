@@ -88,6 +88,10 @@ create table if not exists billing.products (
   -- What a pricing page says under the name. null when nothing was written.
   description text check (description <> ''),
   active boolean not null default true,
+
+  -- How many days a new subscription to the product is tried before its
+  -- first payment. null for a product with no trial.
+  trialDays integer check (trialDays > 0),
   vendor text check (vendor <> ''),
   vendorId text check (vendorId <> ''),
 

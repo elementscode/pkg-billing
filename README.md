@@ -176,7 +176,7 @@ string), `Cents` is an integer and `At` is a `Date`.
 
 | Function | Result |
 |---|---|
-| `upsertProduct(input)` | Adds a product, or changes the one with the same `id` or the same `vendor` and `vendorId`. Input: `{ name, description?, features?, active?, id?, vendor?, vendorId? }`. `features` replaces the list. |
+| `upsertProduct(input)` | Adds a product, or changes the one with the same `id` or the same `vendor` and `vendorId`. Input: `{ name, description?, features?, active?, trialDays?, id?, vendor?, vendorId? }`. `features` replaces the list. |
 | `upsertPrice(input)` | The same for a price. Input: `{ productId, amountCents, interval?, currency?, active?, id?, vendor?, vendorId? }`. With no `interval` the price is paid once, and `listPlans()` leaves it out. |
 | `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. Input: `{ userId?, email?, name?, id?, vendor?, vendorId? }`. A field left out keeps its value. |
 | `upsertSubscription(input)` | Adds or changes a subscription, found by `id` or by `vendor` and `vendorId`, and returns the `Subscription`. Input: `{ customerId, status, priceId?, currentPeriodEndsAt?, startedAt?, trialEndsAt?, canceledAt?, endedAt?, quantity?, changedAt?, id?, vendor?, vendorId? }`. On a new row `startedAt` is now and `quantity` is 1. A field left out keeps its value, and a date passed as null is cleared. |
@@ -208,7 +208,7 @@ string), `Cents` is an integer and `At` is a `Date`.
 | `findProduct(id)`, `findPrice(id)`, `findCustomer(id)`, `findSubscription(id)`, `findPayment(id)` | The row. Throws a `NotFoundError` for an unknown id. |
 | `findProductByVendorId(vendor, vendorId)` and the same for price, customer, subscription, payment, refund and payout; `findCustomerByUserId(userId)` | The row, or undefined. |
 | `listCatalog()` | Every product as a `CatalogProduct`: the `Product` with `url`, its address at the vendor or null, and `prices`, each a `Price` with its `url`. |
-| `saveProduct(input)` (`@rpc`) | Adds a product, or with an `id` changes it. Input: `{ id?, name, description, features, active }`. Returns the `CatalogProduct`. |
+| `saveProduct(input)` (`@rpc`) | Adds a product, or with an `id` changes it. Input: `{ id?, name, description, features, active, trialDays? }`, with `trialDays` as typed, `""` for no trial. Returns the `CatalogProduct`. |
 | `addPrice(input)` (`@rpc`) | Adds a price. Input: `{ productId, amount, interval }`, with `amount` in dollars as typed, such as `"49.50"`. The amount of a price is never changed: archive the price and add another. |
 | `setPriceActive(priceId, active)` (`@rpc`) | Archives or restores a price. A subscription to an archived price keeps running. |
 | `dollarsToCents(amount)` | An amount typed in dollars as an integer of cents. `"$1,200.00"` is 120000. |
@@ -237,7 +237,7 @@ type has its `id` and its table's columns. A `Payment` also has
 | `authorize(action: BillingAction, about: { userId: string \| null })` | Before every page's `load` and every function under Permissions. Only `true` allows, and with no hook every action is refused. An error the hook throws, such as `AuthError`, reaches the caller unchanged. `about.userId` is the signed-in user for `ManageOwnSubscription`, and null for every other action. |
 | `currentUserId()` | By the customer pages and their functions. Returns the id of the signed-in user, or null. With no hook, every visitor is signed out. |
 | `currentUserEmail()` | When a checkout starts. Returns the email of the signed-in user, or null. Billing saves it on the user's customer. |
-| `checkout({ userId, email, priceId, quantity })` | By `startCheckout`. Returns the address of the vendor's checkout: a vendor package's checkout function is passed here, with the addresses the app builds for the vendor to return the browser to. With this hook the test checkout is closed. |
+| `checkout({ userId, email, priceId, quantity, trialDays })` | By `startCheckout`. Returns the address of the vendor's checkout: a vendor package's checkout function is passed here, with the addresses the app builds for the vendor to return the browser to. `trialDays` is the trial the user gets, or null, for the vendor to start. With this hook the test checkout is closed. |
 | `manageUrl(userId)` | When the subscription or subscribe page loads for a subscription a vendor bills, and when its Manage billing button is pressed. Returns the address of the user's page at the vendor, or null. |
 | `onPaid(payment: Payment)` | The first time a payment is recorded. Billing sends no receipt: an app that wants one schedules a job in this hook that sends the email. |
 | `onRefunded(refund: Refund, payment: Payment)` | The first time a refund is recorded. |
@@ -292,9 +292,14 @@ Routes lists the folders with their `links`.
   Manage billing button and one line, `data.vendorNote`, which an app's
   route replaces to say who to write to, or sets to "".
 - The test checkout page's `load` throws a `NotFoundError` when
-  `testCheckoutOpen()` is false. The test checkout starts no trial: billing
-  keeps no trial length for a price, so the vendor's checkout starts a
-  trial.
+  `testCheckoutOpen()` is false.
+- A product's `trialDays`, set in the products page's dialog, is the days
+  of trial a new subscription to it starts with. The plans, subscribe and
+  test checkout pages say "14 day trial". The test checkout then starts the
+  subscription `trialing` with no payment, and `renewTestSubscriptions`
+  records the first payment when the trial ends. A user who has had a
+  trial of the product, shown by a subscription of theirs to it with a
+  `trialEndsAt`, gets none and pays at once.
 
 ## Configuration
 
@@ -331,7 +336,7 @@ Schema `billing`. Every table also has `id`, `createdAt` and `updatedAt`.
 
 | Table | Columns |
 |---|---|
-| `billing.products` | `name`, `description`, `active`, `vendor`, `vendorId` |
+| `billing.products` | `name`, `description`, `active`, `trialDays` (null for no trial), `vendor`, `vendorId` |
 | `billing.productFeatures` | `productId`, `position`, `text`. One row per line of a product's feature list. |
 | `billing.prices` | `productId`, `amountCents`, `currency`, `interval` (null for a price paid once), `active`, `vendor`, `vendorId` |
 | `billing.customers` | `email`, `name`, `userId`, `vendor`, `vendorId` |
@@ -364,4 +369,4 @@ Schema `billing`. Every table also has `id`, `createdAt` and `updatedAt`.
 
 ## Tests
 
-`elements test` runs `src/test.ts` and the thirteen `src/*.test.ts` files.
+`elements test` runs `src/test.ts` and the fourteen `src/*.test.ts` files.

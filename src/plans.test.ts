@@ -354,6 +354,7 @@ test("plans", () => {
       amountCents: 5000,
       currency: "USD",
       interval: PriceInterval.Month,
+      trialDays: null,
     });
 
     equal(plans[0].description, null);

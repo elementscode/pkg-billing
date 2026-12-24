@@ -8,7 +8,7 @@ import { Input } from "@elements/ui/input";
 import { Item, ItemActions, ItemContent, ItemGroup, ItemTitle } from "@elements/ui/item";
 import { NativeSelect } from "@elements/ui/native-select";
 import { addPrice, setPriceActive } from "../../catalog";
-import { intervalName, money } from "../../format";
+import { intervalName, money, trialText } from "../../format";
 import { CatalogPrice, CatalogProduct, PriceInterval } from "../../models";
 
 /** Why a price in the list was not archived or restored, or "". */
@@ -129,6 +129,8 @@ function savePrice(product: CatalogProduct, form: PriceForm, onChange: (saved: C
     </div>
 
     <CardContent class="stack is-md">
+      <p e:if={product.trialDays !== null} class="text-ink-soft">{trialText(product.trialDays ?? 0)}</p>
+
       <ul e:if={product.features.length > 0} class="billing-product-card-features">
         <li e:for={feature of product.features}>{feature}</li>
       </ul>

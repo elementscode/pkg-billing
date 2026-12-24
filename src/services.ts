@@ -78,6 +78,7 @@ const PRODUCT: Sql = sql`
     else ${ProductKind.OneTime}::text
   end as kind,
   pr.active,
+  pr.trialDays,
   pr.vendor,
   pr.vendorId
 `;
@@ -330,6 +331,7 @@ export function upsertProduct(input: ProductInput): Product {
           name = ${input.name},
           description = ${input.description === undefined ? existing.description : orNull(input.description)},
           active = ${input.active ?? existing.active},
+          trialDays = ${input.trialDays === undefined ? existing.trialDays : input.trialDays},
           vendor = ${vendor ?? existing.vendor},
           vendorId = ${vendorId ?? existing.vendorId}
         where id = ${existing.id}
@@ -347,12 +349,14 @@ export function upsertProduct(input: ProductInput): Product {
         name,
         description,
         active,
+        trialDays,
         vendor,
         vendorId
       ) values (
         ${input.name},
         ${orNull(input.description)},
         ${input.active ?? true},
+        ${input.trialDays ?? null},
         ${vendor},
         ${vendorId}
       )
@@ -1042,7 +1046,8 @@ export function listPlans(): PlanForSale[] {
       ${FEATURES},
       p.amountCents::float8 as amountCents,
       p.currency,
-      p.interval
+      p.interval,
+      pr.trialDays
     from billing.prices p
     join billing.products pr on pr.id = p.productId
     where p.active
@@ -1077,7 +1082,8 @@ export function findPlanForSale(priceId: string): PlanForSale | undefined {
       ${FEATURES},
       p.amountCents::float8 as amountCents,
       p.currency,
-      p.interval
+      p.interval,
+      pr.trialDays
     from billing.prices p
     join billing.products pr on pr.id = p.productId
     where p.id = ${priceId}
@@ -1085,6 +1091,34 @@ export function findPlanForSale(priceId: string): PlanForSale | undefined {
       and pr.active
       and p.interval is not null
   `.first();
+}
+
+/**
+ * The days of trial a user gets when they subscribe to a plan: the
+ * product's trialDays, or null when the product has no trial or the user
+ * has had a trial of that product before. A user has had one when a
+ * subscription of theirs to a price of the product has a trialEndsAt. A
+ * visitor, with a userId of null, is shown the product's trial.
+ *
+ * @server
+ */
+export function trialDaysFor(userId: string | null, plan: PlanForSale): number | null {
+  if (plan.trialDays === null || userId === null) {
+    return plan.trialDays;
+  }
+
+  const had = db.query<{ id: string }>`
+    select s.id
+    from billing.subscriptions s
+    join billing.customers c on c.id = s.customerId
+    join billing.prices p on p.id = s.priceId
+    where c.userId = ${userId}
+      and p.productId = ${plan.productId}
+      and s.trialEndsAt is not null
+    limit 1
+  `.first();
+
+  return had ? null : plan.trialDays;
 }
 
 /* The plan with a price id, for a function that sells it. */

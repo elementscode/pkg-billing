@@ -6,7 +6,7 @@ import { DetailItem, DetailList } from "@elements/ui/detail-list";
 import { Field } from "@elements/ui/field";
 import { NumberInput } from "@elements/ui/number-input";
 import { PageHeader } from "@elements/ui/page-header";
-import { day, priced } from "../../format";
+import { day, priced, trialText } from "../../format";
 import { manageAtVendor, startCheckout, switchPlan } from "../../subscribe";
 
 /** What the page keeps for itself: the quantity, and the state of its button. */
@@ -182,6 +182,9 @@ async function manage(state: SubscribeState): Promise<void> {
         Manage billing
       </Button>
 
+      <p e:if={data.trialDays !== null} class="billing-subscribe-note">
+        {trialText(data.trialDays ?? 0)}, then {total(data, state)}.
+      </p>
       <p e:if={data.current !== null && !data.vendorBilled && isCurrent(data, state)} class="billing-subscribe-note">
         This is your plan.
       </p>

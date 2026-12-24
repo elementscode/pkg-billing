@@ -63,6 +63,11 @@ export function priced(cents: number, currency: string, interval: PriceInterval 
   return `${price(cents, currency)} ${priceUnit(interval, unit)}`;
 }
 
+/** The length of a trial: "14 day trial". */
+export function trialText(days: number): string {
+  return `${days} day trial`;
+}
+
 /* A time is shown as its UTC day, so the server and the browser write the
    same text wherever they are. */
 const MEDIUM_DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeZone: "UTC" };

@@ -47,6 +47,24 @@ export function dollarsToCents(amount: string): number {
   return cents;
 }
 
+/* The days of a trial as a person types them: "" or nothing is no trial,
+   and anything else is a whole number of days, one or more. */
+function trialDaysOf(typed: string | number | null): number | null {
+  const text = String(typed ?? "").trim();
+
+  if (text === "") {
+    return null;
+  }
+
+  const days = Number(text);
+
+  if (!Number.isSafeInteger(days) || days < 1) {
+    throw new ValidationError("Enter the trial as a whole number of days, such as 14, or leave it empty.");
+  }
+
+  return days;
+}
+
 /* The product with its link to the vendor and its prices with theirs. Each
    hook call is waited for before the next, so the prices are a loop and not
    a map. */
@@ -99,6 +117,8 @@ export function saveProduct(input: SavedProduct): CatalogProduct {
     throw new ValidationError("A product needs a name.");
   }
 
+  const trialDays = input.trialDays === undefined ? undefined : trialDaysOf(input.trialDays);
+
   return db.tx(() => {
     const product = upsertProduct({
       id: input.id ? input.id : undefined,
@@ -106,6 +126,7 @@ export function saveProduct(input: SavedProduct): CatalogProduct {
       description: String(input.description ?? "").trim(),
       features: (input.features ?? []).map((line) => String(line)),
       active: input.active !== false,
+      trialDays,
     });
 
     reportProductSaved(product);

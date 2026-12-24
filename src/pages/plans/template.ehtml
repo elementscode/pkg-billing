@@ -4,7 +4,7 @@ import { ButtonLink } from "@elements/ui/button";
 import { Empty } from "@elements/ui/empty";
 import { Icon } from "@elements/ui/icon";
 import { PageHeader } from "@elements/ui/page-header";
-import { price, priceUnit } from "../../format";
+import { price, priceUnit, trialText } from "../../format";
 import { PlanChoice, PlanForSale, PriceInterval } from "../../models";
 
 /* The price a plan shows: the one of the page's interval, or the product's
@@ -17,9 +17,9 @@ function offer(choice: PlanChoice, data: PlansData): PlanForSale | null {
   return choice.monthly ?? choice.yearly;
 }
 
-/* The line under a yearly price: how it is billed, and what a year saves. */
-function terms(choice: PlanChoice, shown: PlanForSale | null): string {
-  if (!shown || shown.interval !== PriceInterval.Year) {
+/* How a yearly price is billed, and what a year saves. "" for a monthly price. */
+function yearly(choice: PlanChoice, shown: PlanForSale): string {
+  if (shown.interval !== PriceInterval.Year) {
     return "";
   }
 
@@ -30,6 +30,17 @@ function terms(choice: PlanChoice, shown: PlanForSale | null): string {
   }
 
   return `Billed once a year, ${price(cents, shown.currency)} less than twelve months`;
+}
+
+/* The line under the price: the trial a subscription starts with, and the terms of a yearly price. */
+function terms(choice: PlanChoice, shown: PlanForSale | null): string {
+  if (!shown) {
+    return "";
+  }
+
+  const parts = [shown.trialDays === null ? "" : trialText(shown.trialDays), yearly(choice, shown)];
+
+  return parts.filter((part) => part !== "").join(". ");
 }
 
 /* The words beside a plan's name: the user's own plan, or the one the app recommends. */
@@ -48,7 +59,7 @@ function look(choice: PlanChoice, data: PlansData): "primary" | "outline" {
 
 /* What a plan's button says to a person with no plan. */
 function startText(shown: PlanForSale | null): string {
-  return "Subscribe";
+  return shown && shown.trialDays !== null ? `Start ${trialText(shown.trialDays)}` : "Subscribe";
 }
 
 /**

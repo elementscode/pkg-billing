@@ -2,7 +2,7 @@ import { NotFoundError, Request, Response } from "@elements/app";
 import { authorizeOwn } from "../../configure";
 import { PlanForSale } from "../../models";
 import { queryValue } from "../../query";
-import { findPlanForSale, planOf, quantityOf } from "../../services";
+import { findPlanForSale, planOf, quantityOf, trialDaysFor } from "../../services";
 import { testCheckoutOpen } from "../../test-checkout";
 
 /**
@@ -20,6 +20,14 @@ export interface TestCheckoutData {
   quantity: number;
   quantityLabel: string | null;
   unit: string | null;
+
+  /**
+   * The days of trial the subscription starts with and the moment the
+   * trial ends, or null for none. With a trial totalCents is 0, and the
+   * button starts the trial and records no payment.
+   */
+  trialDays: number | null;
+  trialEndsAt: Date | null;
   totalCents: number;
   subscribed: boolean;
 }
@@ -55,6 +63,7 @@ export default function load(req: Request, res: Response): TestCheckoutData {
   }
 
   const quantity = quantityOf(queryValue(req, "quantity"));
+  const trialDays = trialDaysFor(userId, plan);
 
   return {
     title: "Test Payment",
@@ -62,7 +71,9 @@ export default function load(req: Request, res: Response): TestCheckoutData {
     quantity,
     quantityLabel: null,
     unit: null,
-    totalCents: plan.amountCents * quantity,
+    trialDays,
+    trialEndsAt: trialDays === null ? null : new Date(Date.now() + trialDays * 24 * 60 * 60 * 1000),
+    totalCents: trialDays === null ? plan.amountCents * quantity : 0,
     subscribed: planOf(userId) !== null,
   };
 }

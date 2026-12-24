@@ -7,6 +7,7 @@ import {
   findPlanForSale,
   findSubscription,
   recordPayment,
+  trialDaysFor,
   upsertCustomer,
   upsertSubscription,
 } from "./services";
@@ -71,6 +72,12 @@ function newTestId(): string {
  * no fee. `onSubscriptionChanged`, `onPlanChanged` and `onPaid` are called
  * in the same transaction, so a hook that throws leaves nothing.
  *
+ * For a product with trialDays the subscription starts trialing instead,
+ * with its trial ending that many days after `now`, and no payment is
+ * recorded: renewTestSubscriptions records the first one when the trial
+ * ends. The trial is the one trialDaysFor answers, so a user who has had a
+ * trial of the product gets none.
+ *
  * A user who has a plan is returned that plan's subscription with `isNew`
  * false and nothing is written, so two presses of Pay make one
  * subscription and one payment. A price that is not sold throws a
@@ -79,7 +86,10 @@ function newTestId(): string {
  *
  * @server
  */
-export async function recordTestCheckout(request: CheckoutRequest, now: Date = new Date()): Promise<Recorded<Subscription>> {
+export async function recordTestCheckout(
+  request: Omit<CheckoutRequest, "trialDays">,
+  now: Date = new Date(),
+): Promise<Recorded<Subscription>> {
   if (!testCheckoutOpen()) {
     throw new ForbiddenError();
   }
@@ -103,6 +113,28 @@ export async function recordTestCheckout(request: CheckoutRequest, now: Date = n
 
     if (has) {
       return { record: findSubscription(has.subscriptionId), isNew: false };
+    }
+
+    const trialDays = trialDaysFor(request.userId, plan);
+
+    // With a trial the subscription starts trialing and nothing is paid:
+    // the renewal records the first payment when the trial ends.
+    if (trialDays !== null) {
+      const trialEndsAt = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000);
+
+      const trial = await upsertSubscription({
+        customerId: customer.id,
+        priceId: plan.priceId,
+        status: SubscriptionStatus.Trialing,
+        startedAt: now,
+        trialEndsAt,
+        currentPeriodEndsAt: trialEndsAt,
+        quantity: request.quantity,
+        vendor: TEST_VENDOR,
+        vendorId: newTestId(),
+      });
+
+      return { record: trial, isNew: true };
     }
 
     const subscription = await upsertSubscription({

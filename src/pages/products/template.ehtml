@@ -23,6 +23,7 @@ interface ProductForm {
   name: string;
   description: string;
   features: string;
+  trialDays: string;
   active: boolean;
   saving: boolean;
   error: string;
@@ -39,6 +40,7 @@ function blankForm(): ProductForm {
     name: "",
     description: "",
     features: "",
+    trialDays: "",
     active: true,
     saving: false,
     error: "",
@@ -73,6 +75,7 @@ function edit(form: ProductForm, product: CatalogProduct): void {
   form.name = product.name;
   form.description = product.description ?? "";
   form.features = product.features.join("\n");
+  form.trialDays = product.trialDays === null ? "" : String(product.trialDays);
   form.active = product.active;
   form.saving = false;
   form.error = "";
@@ -104,6 +107,7 @@ function save(products: CatalogProduct[], form: ProductForm): void {
       name: form.name,
       description: form.description,
       features: form.features.split("\n"),
+      trialDays: form.trialDays,
       active: form.active,
     });
 
@@ -161,6 +165,11 @@ function save(products: CatalogProduct[], form: ProductForm): void {
           <Field label="Features">
             <FieldDescription>One to a line. A pricing page shows them as a list.</FieldDescription>
             <Textarea name="features" value={form.features} rows={4} />
+          </Field>
+
+          <Field label="Trial days">
+            <FieldDescription>How many days a new subscription is tried before its first payment. Empty for no trial.</FieldDescription>
+            <Input name="trialDays" value={form.trialDays} placeholder="14" inputmode="numeric" />
           </Field>
 
           <Label e:if={form.id !== ""}>

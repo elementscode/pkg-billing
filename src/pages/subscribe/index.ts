@@ -3,7 +3,7 @@ import { authorize, currentUser, vendorManage } from "../../configure";
 import { VENDOR_NOTE } from "../../format";
 import { BillingAction, Plan, PlanForSale, isOwnRecord } from "../../models";
 import { queryValue } from "../../query";
-import { findPlanForSale, listPlans, planOf, quantityOf } from "../../services";
+import { findPlanForSale, listPlans, planOf, quantityOf, trialDaysFor } from "../../services";
 
 /**
  * What the subscribe page shows: the price a person chose, and what they
@@ -41,6 +41,13 @@ export interface SubscribeData {
    * other words, such as who to write to, or "" for no line.
    */
   vendorNote: string;
+
+  /**
+   * The days of trial the subscription starts with, or null: for a product
+   * with no trial, for a user who has had a trial of it, and for a user who
+   * has a plan and switches.
+   */
+  trialDays: number | null;
 
   /** The words of the link back to `links.plans`. "Plans" from load. */
   backText: string;
@@ -112,6 +119,7 @@ export default function load(req: Request, res: Response): SubscribeData {
     vendorBilled,
     canManage: vendorBilled && userId !== null && vendorManage(userId) !== null,
     vendorNote: VENDOR_NOTE,
+    trialDays: current === null ? trialDaysFor(userId, plan) : null,
     backText: "Plans",
     unit: null,
   };

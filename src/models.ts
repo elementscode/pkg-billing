@@ -118,7 +118,9 @@ export enum ActivityKind {
  * Something the business sells. kind is told from the product's prices.
  * description is what a pricing page says under the name, and null when
  * nothing was written. features is the bullet list a pricing page shows, in
- * order. vendor and vendorId are null for a row the app made itself.
+ * order. trialDays is how many days a new subscription to the product is
+ * tried before its first payment, and null for no trial. vendor and
+ * vendorId are null for a row the app made itself.
  */
 export interface Product {
   id: string;
@@ -127,6 +129,7 @@ export interface Product {
   features: string[];
   kind: ProductKind;
   active: boolean;
+  trialDays: number | null;
   vendor: string | null;
   vendorId: string | null;
 }
@@ -166,7 +169,9 @@ export interface CatalogProduct extends Product {
 /**
  * What the products page saves for a product. With an id that product is
  * changed, and without one a product is added. features is the whole
- * feature list, in order.
+ * feature list, in order. trialDays is the days of trial as they were
+ * typed, such as "14": "" or nothing is no trial, and left out it keeps
+ * what the product has.
  */
 export interface SavedProduct {
   id?: string;
@@ -174,6 +179,7 @@ export interface SavedProduct {
   description: string;
   features: string[];
   active: boolean;
+  trialDays?: string | number | null;
 }
 
 /**
@@ -353,7 +359,7 @@ export interface PlanChange {
 
 /**
  * One plan a pricing page offers: an active recurring price of an active
- * product. name, description and features are the product's.
+ * product. name, description, features and trialDays are the product's.
  */
 export interface PlanForSale {
   priceId: string;
@@ -364,6 +370,7 @@ export interface PlanForSale {
   amountCents: number;
   currency: string;
   interval: PriceInterval;
+  trialDays: number | null;
 }
 
 /**
@@ -418,14 +425,17 @@ export function planChoices(plans: PlanForSale[]): PlanChoice[] {
 
 /**
  * What the `checkout` hook is given: the user who subscribes, their email
- * from the `currentUserEmail` hook or null, the price they chose and how
- * many of it.
+ * from the `currentUserEmail` hook or null, the price they chose, how many
+ * of it, and the days of trial the subscription starts with: the product's
+ * trialDays, or null for no trial and for a user who has had a trial of the
+ * product before. A vendor package gives the vendor the same number.
  */
 export interface CheckoutRequest {
   userId: string;
   email: string | null;
   priceId: string;
   quantity: number;
+  trialDays: number | null;
 }
 
 /**
@@ -497,7 +507,8 @@ export interface Payout {
  * the row with the same vendor and vendorId is changed, and a new row is
  * added when there is none. A description or features that is left out
  * keeps what the row has. A description of null or "" clears it, and
- * features replaces the whole list.
+ * features replaces the whole list. trialDays left out keeps what the row
+ * has, and null is no trial.
  */
 export interface ProductInput {
   id?: string;
@@ -505,6 +516,7 @@ export interface ProductInput {
   description?: string | null;
   features?: string[];
   active?: boolean;
+  trialDays?: number | null;
   vendor?: string;
   vendorId?: string;
 }

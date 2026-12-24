@@ -3,7 +3,7 @@ import type { TestCheckoutData, TestCheckoutLinks } from "./index";
 import { redirect } from "@elements/app";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { DetailItem, DetailList } from "@elements/ui/detail-list";
-import { price, priced } from "../../format";
+import { day, price, priced, trialText } from "../../format";
 import { payTestCheckout } from "../../subscribe";
 
 /** The state of the Pay button, and why it was refused or "". */
@@ -61,6 +61,8 @@ async function pay(data: TestCheckoutData, links: TestCheckoutLinks, state: PayS
         <DetailItem e:if={data.quantity !== 1 || data.quantityLabel !== null}
                     label={data.quantityLabel ?? "Quantity"} value={data.quantity} />
         <DetailItem label="Total today" value={price(data.totalCents, data.plan.currency)} numeric />
+        <DetailItem e:if={data.trialDays !== null} label={`From ${day(data.trialEndsAt)}`} numeric
+                    value={priced(data.plan.amountCents * data.quantity, data.plan.currency, data.plan.interval)} />
       </DetailList>
 
       <p e:if={data.subscribed} class="billing-test-checkout-note">You already have a plan, so there is nothing to pay.</p>
@@ -68,7 +70,7 @@ async function pay(data: TestCheckoutData, links: TestCheckoutLinks, state: PayS
       <div class="billing-test-checkout-actions">
         <Button e:if={!data.subscribed} variant="primary" block loading={state.busy}
                 onclick={() => pay(data, links, state)}>
-          Pay {price(data.totalCents, data.plan.currency)}
+          {data.trialDays === null ? `Pay ${price(data.totalCents, data.plan.currency)}` : `Start ${trialText(data.trialDays)}`}
         </Button>
         <ButtonLink e:if={data.subscribed} variant="primary" block href={links.paid}>View subscription</ButtonLink>
         <ButtonLink e:if={!data.subscribed} variant="ghost" block

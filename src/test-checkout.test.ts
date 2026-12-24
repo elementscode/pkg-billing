@@ -239,7 +239,7 @@ test("the test checkout and a customer's own subscription", () => {
     equal(await thrownClass(() => payTestCheckout("not an id")), ValidationError);
     equal(await thrownClass(() => startCheckout(once)), ValidationError);
 
-    const request: CheckoutRequest = { userId: U1, email: null, priceId: prices.month, quantity: 0 };
+    const request = { userId: U1, email: null, priceId: prices.month, quantity: 0 };
 
     equal(await thrownClass(() => recordTestCheckout(request)), ValidationError);
     equal(customerFor(U1), null);
@@ -276,12 +276,12 @@ test("the test checkout and a customer's own subscription", () => {
 
     equal(testCheckoutOpen(), false);
     equal(await startCheckout(prices.year, 2), { vendorUrl: "https://pay.example/session_1" });
-    equal(requests, [{ userId: U1, email: "ada@example.com", priceId: prices.year, quantity: 2 }]);
+    equal(requests, [{ userId: U1, email: "ada@example.com", priceId: prices.year, quantity: 2, trialDays: null }]);
 
     equal(await thrownClass(() => loadTestCheckout(asking(prices.year), RES)), NotFoundError);
     equal(await thrownClass(() => payTestCheckout(prices.year)), ForbiddenError);
 
-    const request: CheckoutRequest = { userId: U1, email: null, priceId: prices.year, quantity: 1 };
+    const request = { userId: U1, email: null, priceId: prices.year, quantity: 1 };
 
     equal(await thrownClass(() => recordTestCheckout(request)), ForbiddenError);
 

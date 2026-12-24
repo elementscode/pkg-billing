@@ -8,6 +8,7 @@ import {
   findPlanForSale,
   quantityOf,
   resumeSubscriptionRecord,
+  trialDaysFor,
 } from "./services";
 import { NoPaymentProviderError, recordTestCheckout } from "./test-checkout";
 
@@ -67,6 +68,7 @@ export async function startCheckout(priceId: string, quantity: number = 1): Prom
       email: currentEmail(),
       priceId: plan.priceId,
       quantity: quantityOf(quantity),
+      trialDays: trialDaysFor(userId, plan),
     });
 
     return { vendorUrl };
