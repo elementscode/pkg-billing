@@ -1,0 +1,25 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  /* The customer, on one line. An email longer than a part of the window's
+     width that leaves room for the other columns ends in an ellipsis, and
+     the whole of it is the cell's title. */
+  .billing-subscription-customer {
+    display: block;
+    max-width: clamp(9rem, 16vw, 26rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The day a trial ends, on a quiet line of its own under the status, so
+     the status column is as wide as that line and no wider. */
+  .billing-subscription-trial {
+    display: block;
+    margin-top: var(--space-1);
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+}

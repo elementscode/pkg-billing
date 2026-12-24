@@ -3,8 +3,23 @@
 /* Rules go in the templates layer, so an app's overrides layer restyles
    them without editing the package. Only @elements/ui tokens are used. */
 @layer templates {
+  /* Who paid, on one line. An email longer than a part of the window's
+     width that leaves room for the amounts ends in an ellipsis, and the
+     whole of it is the cell's title. */
+  .billing-payment-payer {
+    display: block;
+    max-width: clamp(9rem, 16vw, 26rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The vendor's id of a payment, under its description. A long id breaks
+     onto a second line where the column has no room for it, so the id
+     never makes the table wider than the page. */
   .billing-payment-id {
     display: block;
+    overflow-wrap: anywhere;
     font-size: var(--text-sm);
     color: var(--ink-soft);
     font-variant-numeric: tabular-nums;

@@ -1,3 +1,4 @@
+import "./style.css";
 import { Badge } from "@elements/ui/badge";
 import { Empty } from "@elements/ui/empty";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
@@ -31,7 +32,7 @@ function trialEnds(subscription: SubscriptionWithDetails): string {
  * Subscriptions as a table: the customer, the product and its price, the
  * status, and the day the paid period ends. A quantity other than 1 is
  * written before the price, and a subscription in its trial has the day the
- * trial ends beside its status.
+ * trial ends under its status.
  */
 <SubscriptionList (
   subscriptions: SubscriptionWithDetails[],
@@ -52,11 +53,15 @@ function trialEnds(subscription: SubscriptionWithDetails): string {
       </thead>
       <tbody>
         <tr e:for={subscription of subscriptions}>
-          <TableCell>{subscription.customerEmail || subscription.customerName}</TableCell>
-          <TableCell>{subscription.productName}</TableCell>
+          <TableCell>
+            <span class="billing-subscription-customer" title={subscription.customerEmail || subscription.customerName}>
+              {subscription.customerEmail || subscription.customerName}
+            </span>
+          </TableCell>
+          <TableCell wrap>{subscription.productName}</TableCell>
           <TableCell>
             <Badge variant={statusLook(subscription.status)}>{statusName(subscription.status)}</Badge>
-            <span e:if={trialEnds(subscription) !== ""} class="text-sm text-ink-soft"> {trialEnds(subscription)}</span>
+            <span e:if={trialEnds(subscription) !== ""} class="billing-subscription-trial">{trialEnds(subscription)}</span>
           </TableCell>
           <TableCell>{day(subscription.currentPeriodEndsAt)}</TableCell>
           <TableCell>{day(subscription.canceledAt)}</TableCell>

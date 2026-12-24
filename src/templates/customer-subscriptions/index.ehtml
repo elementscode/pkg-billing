@@ -42,7 +42,7 @@ function plan(subscription: SubscriptionWithDetails): string {
       </thead>
       <tbody>
         <tr e:for={subscription of subscriptions}>
-          <TableCell>{plan(subscription)}</TableCell>
+          <TableCell wrap>{plan(subscription)}</TableCell>
           <TableCell align="end">{subscription.quantity}</TableCell>
           <TableCell>
             <Badge variant={statusLook(subscription.status)}>{statusName(subscription.status)}</Badge>

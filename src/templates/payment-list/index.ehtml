@@ -41,8 +41,10 @@ function payer(payment: PaymentWithCustomer): string {
       <tbody>
         <tr e:for={payment of payments}>
           <TableCell>{day(payment.occurredAt)}</TableCell>
-          <TableCell>{payer(payment)}</TableCell>
           <TableCell>
+            <span class="billing-payment-payer" title={payer(payment)}>{payer(payment)}</span>
+          </TableCell>
+          <TableCell wrap>
             {payment.description ?? ""}
             <span class="billing-payment-id">{payment.vendorId}</span>
           </TableCell>
