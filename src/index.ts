@@ -1,6 +1,8 @@
 export { authorize, authorizeAsync, billingOptions, configure, BillingHooks, BillingOptions } from "./configure";
 export * from "./models";
 export { addPrice, dollarsToCents, listCatalog, saveProduct, setPriceActive } from "./catalog";
+export { RenewTestSubscriptionsJob } from "./jobs/renew-test-subscriptions";
+export { RenewalCounts, renewTestSubscriptions } from "./renewal";
 export {
   cancelOwnSubscription,
   manageAtVendor,
