@@ -28,7 +28,7 @@
   .billing-test-checkout-body {
     display: grid;
     gap: var(--space-5);
-    padding: var(--space-6);
+    padding: var(--space-6) var(--space-6) var(--space-2);
   }
 
   .billing-test-checkout-title {
@@ -47,10 +47,13 @@
   }
 
   /* The line that says why Pay was refused. It is always there and keeps
-     its height when it is empty, so a refusal moves neither button. */
+     its height when it is empty, so a refusal moves neither button. The
+     held line is most of the space under Cancel: it is drawn close under
+     the buttons and the panel's bottom padding is small, so the space
+     under Cancel is about the panel's padding at its other sides. */
   .billing-test-checkout-error {
     min-height: calc(var(--leading-body) * 1em);
-    margin: 0;
+    margin: calc(-1 * var(--space-4)) 0 0;
     color: var(--danger-ink);
   }
 }
