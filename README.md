@@ -64,21 +64,23 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/billing/overview/template.ehtml
-import "#app/shared/styles/page.css";
+import "./style.css";
 import type { OverviewData } from "@elements/billing/pages/overview";
 import { Overview } from "@elements/billing/pages/overview/template";
 
 <html lang="en" (data: OverviewData)>
-  <head>
-    <title>{data.title}</title>
-  </head>
+  <head><title>{data.title}</title></head>
   <body>
     <Overview {data} links={{ payments: "/billing/payments" }} />
   </body>
 </html>
 ```
 
-Each other page is the same two files with its folder, and a tag and data
+```css app/pages/billing/overview/style.css
+@import "#app/shared/styles/page.css";
+```
+
+Each other page is the same three files with its folder, and a tag and data
 type named after the folder (`my-subscription`, `<MySubscription>`,
 `MySubscriptionData`). A link written `null` is drawn as text. The last
 four pages are the customer's.
@@ -111,42 +113,55 @@ four pages are the customer's.
 
 ### Hooks
 
-Every hook but `authorize` is optional: see Hooks. This file connects
-billing to `@elements/billing-stripe`, whose four functions write a product
-or a price saved on the products page to Stripe, and to
-`@elements/accounting-ledger`: `onPaid` posts each payment, and the three
-codes are accounts of the app's own chart. The `checkout` and `manageUrl`
-hooks are in Hooks of `@elements/billing-stripe`'s README.
+This file posts each payment, refund and payout billing records to
+`@elements/accounting-ledger`. The hooks a vendor package fills are in
+`@elements/billing-stripe`'s README.
 
 ```ts setup/packages.ts
 import { session } from "@elements/app";
 import * as ledger from "@elements/accounting-ledger";
 import * as billing from "@elements/billing";
-import * as billingStripe from "@elements/billing-stripe";
+
+const day = (at: Date) => at.toISOString().slice(0, 10);
 
 billing.configure({}, {
   authorize: () => session.isLoggedIn(),
-  onProductSaved: billingStripe.pushProduct,
-  onPriceSaved: billingStripe.pushPrice,
-  productUrl: billingStripe.productUrl,
-  priceUrl: billingStripe.priceUrl,
   onPaid: (payment) => {
-    ledger.post({
-      postedOn: payment.occurredAt.toISOString().slice(0, 10),
-      memo: payment.description ?? "Payment",
+    ledger.postPayment({
       source: "billing.payment",
       sourceId: payment.id,
-      lines: [
-        { code: "1050", debitCents: payment.netCents, creditCents: 0 },
-        { code: "5100", debitCents: payment.feeCents, creditCents: 0 },
-        { code: "4000", debitCents: 0, creditCents: payment.grossCents },
-      ],
+      postedOn: day(payment.occurredAt),
+      memo: payment.description ?? "Payment",
+      grossCents: payment.grossCents,
+      feeCents: payment.feeCents,
+      taxCents: payment.taxCents,
+    });
+  },
+  onRefunded: (refund) => {
+    ledger.postRefund({
+      source: "billing.refund",
+      sourceId: refund.id,
+      postedOn: day(refund.occurredAt),
+      memo: "Refund",
+      amountCents: refund.amountCents,
+      feeRefundedCents: refund.feeRefundedCents,
+    });
+  },
+  onPayout: (payout) => {
+    ledger.postPayout({
+      source: "billing.payout",
+      sourceId: payout.id,
+      postedOn: day(payout.occurredAt),
+      memo: "Payout",
+      amountCents: payout.amountCents,
     });
   },
 });
 ```
 
 `elements scaffold show saas` describes an app with `@elements/billing`.
+
+Everything an app must do is above. What follows is reference: read a section when you need it.
 
 ## Exports
 
