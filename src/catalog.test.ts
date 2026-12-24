@@ -301,11 +301,12 @@ test("products and prices", () => {
     equal((await thrown(() => setPriceActive("x", false))).includes("authorize"), true);
   });
 
-  test("a hook that refuses BillingAction.Read refuses the page and allows the three functions", async () => {
+  test("a hook that refuses BillingAction.Read refuses the page, and the three functions, which answer with the page's data", async () => {
     configure({}, { authorize: refuse(BillingAction.Read) });
 
     equal(await thrown(() => loadProducts(REQ, RES)), "refused");
-    equal(saveProduct(TEAM).name, "Team");
+    equal(await thrown(() => saveProduct(TEAM)), "refused");
+    equal(listCatalog().length, 0);
   });
 
   test("the products page shows each product with its description, features, prices, forms and vendor links", () => {

@@ -111,6 +111,10 @@ function catalogProduct(productId: string): CatalogProduct {
 export function saveProduct(input: SavedProduct): CatalogProduct {
   authorize(BillingAction.ManageCatalog);
 
+  // The answer is the product as the products page shows it, so the
+  // caller is asked for what that page asks before anything is written.
+  authorize(BillingAction.Read);
+
   const name = String(input.name ?? "").trim();
 
   if (name === "") {
@@ -147,6 +151,7 @@ export function saveProduct(input: SavedProduct): CatalogProduct {
  */
 export function addPrice(input: NewPrice): CatalogProduct {
   authorize(BillingAction.ManageCatalog);
+  authorize(BillingAction.Read);
 
   const amountCents = dollarsToCents(input.amount);
   const interval = input.interval ?? null;
@@ -174,6 +179,7 @@ export function addPrice(input: NewPrice): CatalogProduct {
  */
 export function setPriceActive(priceId: string, active: boolean): CatalogProduct {
   authorize(BillingAction.ManageCatalog);
+  authorize(BillingAction.Read);
 
   return db.tx(() => {
     const existing = findPrice(priceId);

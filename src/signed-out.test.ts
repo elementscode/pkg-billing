@@ -278,6 +278,8 @@ test("signed out, with a hook that allows everything", () => {
     equal(await thrownClass(() => loadOverview(asking(""), RES)), null);
     equal(await thrownClass(() => loadMySubscription(asking(""), RES)), null);
     equal(await thrownClass(() => setPriceActive(made.priceId, false)), null);
-    equal(asked, 3);
+
+    // One call for each page, and two for the function: ManageCatalog and Read.
+    equal(asked, 4);
   });
 });

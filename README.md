@@ -347,7 +347,7 @@ once, in `setup/packages.ts`.
 |---|---|
 | `Read` | The `load` of each of the seven staff pages |
 | `Import` | `importNow` in `@elements/billing-stripe` |
-| `ManageCatalog` | `saveProduct`, `addPrice`, `setPriceActive`. The products page shows no form to a session this action refuses. |
+| `ManageCatalog` | `saveProduct`, `addPrice`, `setPriceActive`. Each also passes `Read`, because it returns the product as the products page shows it. The products page shows no form to a session this action refuses. |
 | `ManageSubscriptions` | `cancelSubscription`, `resumeSubscription` |
 | `ManageOwnSubscription` | The `load` of the subscription and test checkout pages, the `load` of the subscribe page for a signed-in user, and the six `@rpc` functions of the customer pages |
 
@@ -398,4 +398,4 @@ Schema `billing`. Every table also has `id`, `createdAt` and `updatedAt`.
 
 ## Tests
 
-`elements test` runs `src/test.ts` and the nineteen `src/*.test.ts` files.
+`elements test` runs `src/test.ts` and the twenty `src/*.test.ts` files.
