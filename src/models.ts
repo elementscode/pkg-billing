@@ -41,7 +41,12 @@ export enum ProductKind {
   Recurring = "recurring",
 }
 
-/** How often a price is charged. The Postgres type is billing.priceInterval. */
+/**
+ * How often a price is charged. The values are the ones the check
+ * constraints pricesIntervalCheck and subscriptionChangesIntervalCheck allow
+ * in the interval column of billing.prices and billing.subscriptionChanges,
+ * and a test compares the lists.
+ */
 export enum PriceInterval {
   Month = "month",
   Year = "year",
@@ -49,8 +54,10 @@ export enum PriceInterval {
 
 /**
  * The states of a subscription, in billing's own words. A vendor package
- * maps its vendor's word to one of these. The Postgres type is
- * billing.subscriptionStatus.
+ * maps its vendor's word to one of these. The values are the ones the check
+ * constraints subscriptionsStatusCheck and subscriptionChangesStatusCheck
+ * allow in the status column of billing.subscriptions and
+ * billing.subscriptionChanges, and a test compares the lists.
  */
 export enum SubscriptionStatus {
   /** It was started and its first payment has not gone through. */
@@ -90,7 +97,11 @@ export enum PaymentState {
   Refunded = "refunded",
 }
 
-/** The states of a payout to the bank. The Postgres type is billing.payoutStatus. */
+/**
+ * The states of a payout to the bank. The values are the ones the check
+ * constraint payoutsStatusCheck allows in billing.payouts.status, and a test
+ * compares the two lists.
+ */
 export enum PayoutStatus {
   /** The vendor has made it and has not sent it. */
   Pending = "pending",

@@ -363,17 +363,17 @@ Schema `billing`. Every table also has `id`, `createdAt` and `updatedAt`.
 - Every foreign key has `on delete restrict`, except that a product's
   features and a subscription's changes are deleted with their parent.
 
-## Enums
+## Values
 
-| TypeScript enum | Postgres type | Labels |
+| TypeScript enum | Column | Values |
 |---|---|---|
-| `PriceInterval` | `billing.priceInterval` | `month`, `year` |
-| `SubscriptionStatus` | `billing.subscriptionStatus` | `incomplete` (the first payment has not gone through), `trialing`, `active`, `pastDue` (the vendor is trying a failed payment again), `unpaid` (the vendor stopped trying), `paused`, `canceled` |
-| `PayoutStatus` | `billing.payoutStatus` | `pending`, `inTransit`, `paid`, `canceled`, `failed` |
+| `PriceInterval` | `prices.interval`, `subscriptionChanges.interval` | `month`, `year` |
+| `SubscriptionStatus` | `subscriptions.status`, `subscriptionChanges.status` | `incomplete` (the first payment has not gone through), `trialing`, `active`, `pastDue` (the vendor is trying a failed payment again), `unpaid` (the vendor stopped trying), `paused`, `canceled` |
+| `PayoutStatus` | `payouts.status` | `pending`, `inTransit`, `paid`, `canceled`, `failed` |
 | `PaymentState` | none, computed from refunds | `succeeded`, `partiallyRefunded`, `refunded` |
 | `ProductKind` | none, computed from prices | `oneTime`, `recurring` |
 | `ActivityKind` | none, a row of `listCustomerActivity` | `payment`, `refund` |
 
 ## Tests
 
-`elements test` runs `src/test.ts` and the fifteen `src/*.test.ts` files.
+`elements test` runs `src/test.ts` and the sixteen `src/*.test.ts` files.

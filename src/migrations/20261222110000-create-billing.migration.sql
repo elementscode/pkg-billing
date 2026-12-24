@@ -11,62 +11,6 @@
 
 create schema if not exists billing;
 
--- How often a price is charged. A price paid once has none.
-do $$
-begin
-  create type billing.priceInterval as enum ('month', 'year');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
--- The states of a subscription, in billing's own words. A vendor package
--- maps its vendor's word to one of these.
---
---   incomplete  it was started and its first payment has not gone through
---   trialing    it is in its trial and pays nothing yet
---   active      it is paid
---   pastDue     its latest payment failed and the vendor is trying again
---   unpaid      the vendor stopped trying, and it is still open
---   paused      it is on hold and nothing is charged
---   canceled    it is over
-do $$
-begin
-  create type billing.subscriptionStatus as enum (
-    'incomplete',
-    'trialing',
-    'active',
-    'pastDue',
-    'unpaid',
-    'paused',
-    'canceled'
-  );
-exception
-  when duplicate_object then null;
-end;
-$$;
-
--- The states of a payout to the bank.
---
---   pending    the vendor has made it and has not sent it
---   inTransit  it was sent and has not arrived
---   paid       it arrived
---   canceled   it was called off before it was sent
---   failed     the bank refused it
-do $$
-begin
-  create type billing.payoutStatus as enum (
-    'pending',
-    'inTransit',
-    'paid',
-    'canceled',
-    'failed'
-  );
-exception
-  when duplicate_object then null;
-end;
-$$;
-
 create or replace function billing.touchUpdatedAt()
 returns trigger
 language plpgsql
@@ -138,8 +82,9 @@ create table if not exists billing.prices (
   -- The ISO 4217 code in capitals, such as USD.
   currency text not null default 'USD' check (currency = upper(currency) and length(currency) = 3),
 
-  -- null for a price paid once, else how often it is charged.
-  interval billing.priceInterval,
+  -- null for a price paid once, else how often it is charged. The list is
+  -- the values of PriceInterval in src/models.ts.
+  interval text constraint pricesIntervalCheck check (interval in ('month', 'year')),
   active boolean not null default true,
   vendor text check (vendor <> ''),
   vendorId text check (vendorId <> ''),
@@ -195,7 +140,21 @@ create table if not exists billing.subscriptions (
   updatedAt timestamptz not null default now(),
   customerId uuid not null references billing.customers (id) on delete restrict,
   priceId uuid references billing.prices (id) on delete restrict,
-  status billing.subscriptionStatus not null default 'active',
+
+  -- The states of a subscription, in billing's own words. A vendor package
+  -- maps its vendor's word to one of these. The list is the values of
+  -- SubscriptionStatus in src/models.ts.
+  --
+  --   incomplete  it was started and its first payment has not gone through
+  --   trialing    it is in its trial and pays nothing yet
+  --   active      it is paid
+  --   pastDue     its latest payment failed and the vendor is trying again
+  --   unpaid      the vendor stopped trying, and it is still open
+  --   paused      it is on hold and nothing is charged
+  --   canceled    it is over
+  status text not null default 'active' constraint subscriptionsStatusCheck check (
+    status in ('incomplete', 'trialing', 'active', 'pastDue', 'unpaid', 'paused', 'canceled')
+  ),
 
   -- When the subscription began, which is the start of the trial when it
   -- has one.
@@ -255,14 +214,19 @@ create table if not exists billing.subscriptionChanges (
   -- When the change took effect. For the first row it is the subscription's
   -- startedAt.
   occurredAt timestamptz not null default now(),
-  status billing.subscriptionStatus not null,
+
+  -- The subscription's status from occurredAt on. The list is the values of
+  -- SubscriptionStatus in src/models.ts.
+  status text not null constraint subscriptionChangesStatusCheck check (
+    status in ('incomplete', 'trialing', 'active', 'pastDue', 'unpaid', 'paused', 'canceled')
+  ),
 
   -- The price of one, each interval, as it was at occurredAt. History, not
   -- a copy to keep in step: it stays as it was when the price row or the
   -- subscription's priceId changes later. All three are null for a
   -- subscription with no price.
   amountCents bigint check (amountCents >= 0),
-  interval billing.priceInterval,
+  interval text constraint subscriptionChangesIntervalCheck check (interval in ('month', 'year')),
   currency text check (currency = upper(currency) and length(currency) = 3),
   quantity integer not null check (quantity >= 0)
 );
@@ -357,7 +321,18 @@ create table if not exists billing.payouts (
   -- Below zero when the vendor took money back from the bank account.
   amountCents bigint not null,
   currency text not null default 'USD' check (currency = upper(currency) and length(currency) = 3),
-  status billing.payoutStatus not null default 'paid',
+
+  -- The states of a payout to the bank. The list is the values of
+  -- PayoutStatus in src/models.ts.
+  --
+  --   pending    the vendor has made it and has not sent it
+  --   inTransit  it was sent and has not arrived
+  --   paid       it arrived
+  --   canceled   it was called off before it was sent
+  --   failed     the bank refused it
+  status text not null default 'paid' constraint payoutsStatusCheck check (
+    status in ('pending', 'inTransit', 'paid', 'canceled', 'failed')
+  ),
   vendor text not null check (vendor <> ''),
   vendorId text not null check (vendorId <> ''),
 

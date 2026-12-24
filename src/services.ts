@@ -826,8 +826,8 @@ export function pageSubscriptions(filter: SubscriptionFilter = {}): Subscription
         or coalesce(pr.name, '') ilike ${text}
       )
       and (
-        ${status}::billing.subscriptionStatus is null
-        or s.status = ${status}::billing.subscriptionStatus
+        ${status}::text is null
+        or s.status = ${status}::text
       )
   `;
 
@@ -1210,9 +1210,9 @@ function recordSubscriptionChange(subscriptionId: string, at: Date): void {
     ) values (
       ${subscriptionId},
       ${at},
-      ${now.status}::billing.subscriptionStatus,
+      ${now.status},
       ${now.amountCents},
-      ${now.interval}::billing.priceInterval,
+      ${now.interval},
       ${now.currency},
       ${now.quantity}
     )
@@ -1856,8 +1856,8 @@ export function pagePayouts(filter: PayoutFilter = {}): PayoutPage {
   const total = countOf(db.query<{ count: number }>`
     select count(*)::int as count
     from billing.payouts
-    where ${status}::billing.payoutStatus is null
-      or status = ${status}::billing.payoutStatus
+    where ${status}::text is null
+      or status = ${status}::text
   `.first());
 
   const count = pageCount(total, filter.page);
@@ -1865,8 +1865,8 @@ export function pagePayouts(filter: PayoutFilter = {}): PayoutPage {
   const payouts = db.query<Payout>`
     select ${PAYOUT}
     from billing.payouts
-    where ${status}::billing.payoutStatus is null
-      or status = ${status}::billing.payoutStatus
+    where ${status}::text is null
+      or status = ${status}::text
     order by
       occurredAt desc,
       id desc
@@ -1972,7 +1972,7 @@ export async function changePayoutStatus(id: string, status: PayoutStatus): Prom
 
     const payout = db.query<Payout>`
       update billing.payouts
-      set status = ${status}::billing.payoutStatus
+      set status = ${status}
       where id = ${id}
       returning ${PAYOUT}
     `.firstOrThrow();

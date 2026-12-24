@@ -658,14 +658,14 @@ test("billing", () => {
   /* What the database refuses. Each test ends with the refused statement,
      because a refused statement ends the test's transaction. */
 
-  test("a subscription status outside the enum is refused", async () => {
+  test("a subscription status outside the list is refused", async () => {
     const ada = upsertCustomer({ email: "ada@example.com" });
     const message = await thrown(() => upsertSubscription({ customerId: ada.id, status: "past_due" as SubscriptionStatus }));
 
-    equal(message.includes("enum"), true);
+    equal(message.includes("check constraint"), true);
   });
 
-  test("a payout status outside the enum is refused", async () => {
+  test("a payout status outside the list is refused", async () => {
     const message = await thrown(() => recordPayout({
       vendor: "testpay",
       vendorId: "po_1",
@@ -673,14 +673,14 @@ test("billing", () => {
       status: "in_transit" as PayoutStatus,
     }));
 
-    equal(message.includes("enum"), true);
+    equal(message.includes("check constraint"), true);
   });
 
-  test("a price interval outside the enum is refused", async () => {
+  test("a price interval outside the list is refused", async () => {
     const product = upsertProduct({ name: "Team" });
     const message = await thrown(() => upsertPrice({ productId: product.id, amountCents: 100, interval: "week" as PriceInterval }));
 
-    equal(message.includes("enum"), true);
+    equal(message.includes("check constraint"), true);
   });
 
   test("a currency that is not three capitals is refused", async () => {
