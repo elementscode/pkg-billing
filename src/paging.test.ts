@@ -1,5 +1,5 @@
-import { Request, Response, test, equal } from "@elements/app";
-import { configure } from "./configure";
+import { Request, Response, session, test, equal } from "@elements/app";
+import { BillingHooks, BillingOptions, configure as setHooks } from "./configure";
 import { PaymentState, PayoutStatus, PriceInterval, SubscriptionStatus } from "./models";
 import {
   PAGE_SIZE,
@@ -26,6 +26,16 @@ import loadPayouts from "./pages/payouts";
 import loadSubscriptions from "./pages/subscriptions";
 
 const RES = {} as Response;
+
+/*
+ * Sets billing up as an app does and signs a user in, because billing
+ * refuses a request with no user before it asks a hook. A test starts with
+ * nobody signed in. signed-out.test.ts tests that refusal.
+ */
+function configure(opts?: BillingOptions, fns?: BillingHooks): void {
+  session.login("019b0000-0000-7000-8000-0000000000a1");
+  setHooks(opts, fns);
+}
 
 /** A request with a query, as a list page's load reads it. */
 function asking(query: Record<string, string | string[]>): Request {

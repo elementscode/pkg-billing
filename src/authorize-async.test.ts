@@ -1,6 +1,6 @@
-import { ForbiddenError, Request, Response, test, equal } from "@elements/app";
+import { ForbiddenError, Request, Response, session, test, equal } from "@elements/app";
 import { addPrice, listCatalog, saveProduct, setPriceActive } from "./catalog";
-import { configure } from "./configure";
+import { BillingHooks, BillingOptions, configure as setHooks } from "./configure";
 import { BillingAction, PriceInterval } from "./models";
 import loadCustomer from "./pages/customer";
 import loadCustomers from "./pages/customers";
@@ -13,6 +13,16 @@ import { findPrice } from "./services";
 
 const REQ = { params: {}, query: {} } as unknown as Request;
 const RES = {} as Response;
+
+/*
+ * Sets billing up as an app does and signs a user in, because billing
+ * refuses a request with no user before it asks a hook. A test starts with
+ * nobody signed in. signed-out.test.ts tests that refusal.
+ */
+function configure(opts?: BillingOptions, fns?: BillingHooks): void {
+  session.login("019b0000-0000-7000-8000-0000000000a1");
+  setHooks(opts, fns);
+}
 
 const REFUSED = "refused after a wait";
 

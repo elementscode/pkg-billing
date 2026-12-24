@@ -19,8 +19,9 @@ export enum BillingAction {
 /**
  * What the app's authorize hook is given with the action. userId is the
  * user whose subscription the action reads or changes, which for
- * `ManageOwnSubscription` is the answer of the app's `currentUserId` hook,
- * and null when nobody is signed in. For every other action it is null.
+ * `ManageOwnSubscription` is the answer of the app's `currentUserId` hook
+ * and is never null: with nobody signed in billing refuses and the hook is
+ * not called. For every other action it is null.
  */
 export interface BillingRequest {
   userId: string | null;

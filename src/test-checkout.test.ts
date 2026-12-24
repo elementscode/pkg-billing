@@ -1,4 +1,14 @@
-import { AuthError, ForbiddenError, NotFoundError, Request, Response, ValidationError, test, equal } from "@elements/app";
+import {
+  AuthError,
+  ForbiddenError,
+  NotFoundError,
+  Request,
+  Response,
+  ValidationError,
+  session,
+  test,
+  equal,
+} from "@elements/app";
 import { configure } from "./configure";
 import {
   BillingAction,
@@ -49,6 +59,9 @@ const RES = {} as Response;
 const U1 = "019b0000-0000-7000-8000-0000000000d1";
 const U2 = "019b0000-0000-7000-8000-0000000000d2";
 
+/* A user of the company, who is not a customer. */
+const STAFF = "019b0000-0000-7000-8000-0000000000a1";
+
 const DAY = 24 * 60 * 60 * 1000;
 
 /* What the hooks were called with, in order. */
@@ -82,6 +95,10 @@ function start(user: string | null = U1): void {
   plans = [];
   asked = [];
   signedIn = user;
+
+  // A test starts with no session, and billing refuses a request without
+  // one before it asks a hook. Staff are signed in when no customer is.
+  session.login(user ?? STAFF);
 
   configure({}, noVendor());
 }
@@ -544,7 +561,9 @@ test("the test checkout and a customer's own subscription", () => {
     equal(await thrownClass(() => cancelOwnSubscription()), AuthError);
     equal(await thrownClass(() => loadMySubscription(asking(""), RES)), AuthError);
     equal(await thrownClass(() => loadTestCheckout(asking(prices.month), RES)), AuthError);
-    equal(asked[0], { action: BillingAction.ManageOwnSubscription, about: { userId: null } });
+
+    // The hook is not asked to decide for nobody.
+    equal(asked, []);
 
     // With no currentUserId hook everyone is signed out.
     configure({}, { authorize: () => true });

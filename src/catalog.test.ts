@@ -1,6 +1,6 @@
-import { Request, Response, test, equal } from "@elements/app";
+import { Request, Response, session, test, equal } from "@elements/app";
 import { addPrice, dollarsToCents, listCatalog, saveProduct, setPriceActive } from "./catalog";
-import { authorize, configure } from "./configure";
+import { BillingHooks, BillingOptions, authorize, configure as setHooks } from "./configure";
 import { BillingAction, Price, PriceInterval, Product } from "./models";
 import loadProducts from "./pages/products";
 import { Products as ProductsPage } from "./pages/products/template";
@@ -8,6 +8,16 @@ import { findPrice, findProduct, listPlans, upsertPrice, upsertProduct } from ".
 
 const REQ = {} as Request;
 const RES = {} as Response;
+
+/*
+ * Sets billing up as an app does and signs a user in, because billing
+ * refuses a request with no user before it asks a hook. A test starts with
+ * nobody signed in. signed-out.test.ts tests that refusal.
+ */
+function configure(opts?: BillingOptions, fns?: BillingHooks): void {
+  session.login("019b0000-0000-7000-8000-0000000000a1");
+  setHooks(opts, fns);
+}
 
 /** An authorize hook that throws for one action and allows the others. */
 function refuse(action: BillingAction): (asked: BillingAction) => boolean {

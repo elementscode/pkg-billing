@@ -1,4 +1,4 @@
-import { Request, Response, ValidationError, test, equal } from "@elements/app";
+import { Request, Response, ValidationError, session, test, equal } from "@elements/app";
 import { saveProduct } from "./catalog";
 import { configure } from "./configure";
 import { CheckoutRequest, Payment, PlanChange, PriceInterval, SubscriptionStatus, TEST_VENDOR } from "./models";
@@ -47,6 +47,10 @@ function start(user: string | null = U1): void {
   paid = [];
   plans = [];
   signedIn = user;
+
+  // A test starts with no session, and billing refuses a request without
+  // one before it asks a hook.
+  session.login(user ?? "019b0000-0000-7000-8000-0000000000a1");
 
   configure({}, {
     authorize: () => true,

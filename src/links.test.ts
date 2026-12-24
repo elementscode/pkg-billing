@@ -1,5 +1,5 @@
-import { Request, Response, test, equal } from "@elements/app";
-import { configure } from "./configure";
+import { Request, Response, session, test, equal } from "@elements/app";
+import { BillingHooks, BillingOptions, configure as setHooks } from "./configure";
 import loadCustomer from "./pages/customer";
 import { Customer as CustomerPage } from "./pages/customer/template";
 import loadCustomers from "./pages/customers";
@@ -17,6 +17,16 @@ import { Subscriptions as SubscriptionsPage } from "./pages/subscriptions/templa
 import { recordPayment, recordPayout, upsertCustomer } from "./services";
 
 const RES = {} as Response;
+
+/*
+ * Sets billing up as an app does and signs a user in, because billing
+ * refuses a request with no user before it asks a hook. A test starts with
+ * nobody signed in. signed-out.test.ts tests that refusal.
+ */
+function configure(opts?: BillingOptions, fns?: BillingHooks): void {
+  session.login("019b0000-0000-7000-8000-0000000000a1");
+  setHooks(opts, fns);
+}
 
 /* Every row these tests add has this word in what a search reads. */
 const MARK = "linkstest";

@@ -1,4 +1,4 @@
-import { Request, Response, test, equal } from "@elements/app";
+import { Request, Response, session, test, equal } from "@elements/app";
 import { configure } from "./configure";
 import { PriceInterval } from "./models";
 import loadMySubscription from "./pages/my-subscription";
@@ -21,6 +21,12 @@ let signedIn: string | null = null;
 
 function start(user: string | null): void {
   signedIn = user;
+
+  // A test starts with no session, and billing refuses a customer's action
+  // without one before it asks a hook.
+  if (user !== null) {
+    session.login(user);
+  }
 
   configure({}, { authorize: () => true, currentUserId: () => signedIn });
 }

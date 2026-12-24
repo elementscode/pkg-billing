@@ -1,4 +1,4 @@
-import { AuthError, ForbiddenError } from "@elements/app";
+import { AuthError, ForbiddenError, session } from "@elements/app";
 import {
   BillingAction,
   BillingRequest,
@@ -173,8 +173,8 @@ export function billingHooks(): BillingHooks {
  * from the database refuses before anything is loaded or written. A hook
  * that returns false, another value or nothing is refused with a
  * ForbiddenError, and so is an app that passed no hook. An error the hook
- * throws is thrown on unchanged, so a hook that throws an AuthError sends a
- * signed-out person to sign in.
+ * throws is thrown on unchanged. With nobody signed in billing refuses
+ * with a ForbiddenError and does not call the hook.
  *
  * @server
  * @redirect to=authorizeAsync
@@ -183,8 +183,22 @@ export function authorize(action: BillingAction, about: BillingRequest = NOBODY)
   throw new Error("@elements/billing: authorize() is called through authorizeAsync().");
 }
 
+/*
+ * The actions a person takes with no session. Billing has none. The plans
+ * page, and the subscribe page of a visitor, are open to everybody: each
+ * shows the products and prices that are sold and nothing of a customer,
+ * and asks no action, so neither reaches this function.
+ */
+const PUBLIC_ACTIONS: ReadonlySet<BillingAction> = new Set<BillingAction>();
+
 /** @server */
 export async function authorizeAsync(action: BillingAction, about: BillingRequest = NOBODY): Promise<void> {
+  // Nobody is signed in, so billing refuses and the hook is not asked: a
+  // hook never decides for a request that has no user.
+  if (!PUBLIC_ACTIONS.has(action) && !session.isLoggedIn()) {
+    throw new ForbiddenError();
+  }
+
   if (!hooks.authorize) {
     throw new ForbiddenError("@elements/billing: pass an authorize function to billing.configure() to allow access.");
   }
@@ -236,9 +250,9 @@ export async function currentEmailAsync(): Promise<string | null> {
 
 /**
  * Asks the app's `authorize` hook whether the signed-in user may read and
- * change their own subscription, and returns the user's id. Nobody signed
- * in is refused with an AuthError, which the app's guard sends to sign in,
- * unless the hook refused first.
+ * change their own subscription, and returns the user's id. When the
+ * `currentUserId` hook names nobody it throws an AuthError, which the app's
+ * guard sends to sign in, and does not call the `authorize` hook.
  *
  * @server
  * @redirect to=authorizeOwnAsync
@@ -251,11 +265,11 @@ export function authorizeOwn(): string {
 export async function authorizeOwnAsync(): Promise<string> {
   const userId = await currentUserAsync();
 
-  await authorizeAsync(BillingAction.ManageOwnSubscription, { userId });
-
   if (userId === null) {
     throw new AuthError();
   }
+
+  await authorizeAsync(BillingAction.ManageOwnSubscription, { userId });
 
   return userId;
 }

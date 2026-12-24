@@ -1,5 +1,5 @@
-import { ForbiddenError, NotFoundError, ValidationError, test, equal } from "@elements/app";
-import { configure } from "./configure";
+import { ForbiddenError, NotFoundError, ValidationError, session, test, equal } from "@elements/app";
+import { BillingHooks, BillingOptions, configure as setHooks } from "./configure";
 import {
   BillingAction,
   PlanChange,
@@ -19,6 +19,16 @@ import {
   upsertProduct,
   upsertSubscription,
 } from "./services";
+
+/*
+ * Sets billing up as an app does and signs a user in, because billing
+ * refuses a request with no user before it asks a hook. A test starts with
+ * nobody signed in. signed-out.test.ts tests that refusal.
+ */
+function configure(opts?: BillingOptions, fns?: BillingHooks): void {
+  session.login("019b0000-0000-7000-8000-0000000000a1");
+  setHooks(opts, fns);
+}
 
 /* The id of one of the app's users. A customer's userId is a uuid. */
 const U1 = "019b0000-0000-7000-8000-0000000000c1";

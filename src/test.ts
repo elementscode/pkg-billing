@@ -1,5 +1,5 @@
-import { NotFoundError, Request, Response, db, test, equal } from "@elements/app";
-import { authorize, configure } from "./configure";
+import { NotFoundError, Request, Response, db, session, test, equal } from "@elements/app";
+import { BillingHooks, BillingOptions, authorize, configure as setHooks } from "./configure";
 import {
   ActivityKind,
   BillingAction,
@@ -58,6 +58,16 @@ import { Subscriptions as SubscriptionsPage } from "./pages/subscriptions/templa
    only req.params, so the tests pass these. */
 const REQ = {} as Request;
 const RES = {} as Response;
+
+/*
+ * Sets billing up as an app does and signs a user in, because billing
+ * refuses a request with no user before it asks a hook. A test starts with
+ * nobody signed in. signed-out.test.ts tests that refusal.
+ */
+function configure(opts?: BillingOptions, fns?: BillingHooks): void {
+  session.login("019b0000-0000-7000-8000-0000000000a1");
+  setHooks(opts, fns);
+}
 
 /* The overview page's links, as an app's wrapper template passes them. */
 const OVERVIEW_LINKS = { payments: "/app/all-payments" };
