@@ -234,6 +234,22 @@ test("billing's customer pages", () => {
     equal(appLinks(switching), ["/x-plans"]);
   });
 
+  test("the subscribe page keeps the quantity of a user's plan when the query names none", async () => {
+    const prices = catalog();
+
+    start(null);
+    equal((await loadSubscribe(asking(prices.month), RES)).quantity, 1);
+
+    start(U1);
+    equal((await loadSubscribe(asking(prices.month), RES)).quantity, 1);
+
+    await recordTestCheckout({ userId: U1, email: null, priceId: prices.month, quantity: 4 });
+
+    equal((await loadSubscribe(asking(prices.other), RES)).quantity, 4);
+    equal((await loadSubscribe(asking(prices.year), RES)).quantity, 4);
+    equal((await loadSubscribe(asking(prices.other, { quantity: "2" }), RES)).quantity, 2);
+  });
+
   test("the test checkout page says no card is charged, and Cancel leads back with the price and quantity", async () => {
     const prices = catalog();
 

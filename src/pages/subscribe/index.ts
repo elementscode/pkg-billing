@@ -10,7 +10,9 @@ import { findPlanForSale, listPlans, planOf, quantityOf, trialDaysFor } from "..
  * confirm. title is the page's title, for the app's <title>. signedIn is
  * whether the app's `currentUserId` hook named a user. plan is the price
  * that was chosen, and other is the same product's price for the other
- * interval, or null. quantity is how many the query asked for, 1 with none.
+ * interval, or null. quantity is how many the query asked for. With none
+ * in the query it is the quantity of the plan the user has, so a switch
+ * keeps their seats, and 1 for a person with no plan.
  * current is the plan the user has, or null: with one the page switches
  * plans and starts no checkout. vendorBilled is whether a vendor bills that
  * plan, which is then changed at the vendor.
@@ -107,13 +109,14 @@ export default function load(req: Request, res: Response): SubscribeData {
   });
 
   const vendorBilled = current !== null && !isOwnRecord(current.vendor);
+  const asked = queryValue(req, "quantity");
 
   return {
     title: current ? "Switch Plan" : "Subscribe",
     signedIn: userId !== null,
     plan,
     other: other ?? null,
-    quantity: quantityOf(queryValue(req, "quantity")),
+    quantity: asked === "" && current !== null ? current.quantity : quantityOf(asked),
     quantityLabel: null,
     current,
     vendorBilled,
