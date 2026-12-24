@@ -20,18 +20,18 @@ const STATUSES = statusOptions(Object.values(PayoutStatus));
   links: PayoutsLinks,
 )>
   <div class="billing-payouts stack is-xl">
-    <PageHeader label="Billing" title={data.title} description="Money the payment vendor sent to the bank." />
+    <PageHeader label="Billing" title={data.title} description="Each payout the payment processor sent to the bank, with the payments in it." />
 
     <TableFrame page={data.page} pageSize={data.pageSize} total={data.total} filtered={data.status !== ""}
                 href={(page: number) => pageQuery({ status: data.status }, page)}
                 emptyTitle="No payouts yet."
-                emptyDescription="A payout appears here when the payment vendor sends money to the bank."
+                emptyDescription="A payout appears here when the payment processor sends money to the bank."
                 filteredTitle="No payouts match."
                 filteredDescription="Change the status.">
       <ToolbarForm slot="toolbar" label="Filter payouts"
                    summary={counted(data.total, "payout", "payouts")}>
         <NativeSelect name="status" value={data.status} options={STATUSES} aria-label="Status" />
-        <Button slot="actions" type="submit" variant="outline">Filter</Button>
+        <Button type="submit" variant="outline">Filter</Button>
       </ToolbarForm>
 
       <PayoutList payouts={data.payouts} recordsLabel={data.recordsLabel ?? ""}

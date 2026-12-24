@@ -139,7 +139,7 @@ function save(products: CatalogProduct[], form: ProductForm): void {
     </PageHeader>
 
     <Empty e:if={data.products.length === 0} variant="outline" class="flex-none"
-           title="No products yet." description="Add a product above, or import them from the payment vendor." />
+           title="No products yet." description="Add a product above, or import them from the payment processor." />
 
     <ProductCard e:for={product of data.products} {product} canManage={data.canManage}
                  onEdit={(chosen: CatalogProduct) => edit(form, chosen)}

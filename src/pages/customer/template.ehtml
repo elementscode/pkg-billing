@@ -1,5 +1,6 @@
 import type { CustomerData, CustomerLinks } from "./index";
 import { PageHeader } from "@elements/ui/page-header";
+import { TableFrame } from "@elements/ui/table-frame";
 import { day } from "../../format";
 import { CustomerActivityList } from "../../templates/customer-activity";
 import { CustomerLifetimeSummary } from "../../templates/customer-lifetime";
@@ -35,12 +36,18 @@ function lede(data: CustomerData): string {
 
     <section class="stack is-md">
       <h2>Subscriptions</h2>
-      <CustomerSubscriptions subscriptions={data.subscriptions} />
+      <TableFrame e:if={data.subscriptions.length > 0}>
+        <CustomerSubscriptions subscriptions={data.subscriptions} />
+      </TableFrame>
+      <CustomerSubscriptions e:else subscriptions={data.subscriptions} />
     </section>
 
     <section class="stack is-md">
       <h2>Payments and refunds</h2>
-      <CustomerActivityList activity={data.activity} />
+      <TableFrame e:if={data.activity.length > 0}>
+        <CustomerActivityList activity={data.activity} />
+      </TableFrame>
+      <CustomerActivityList e:else activity={data.activity} />
     </section>
   </div>
 </Customer>

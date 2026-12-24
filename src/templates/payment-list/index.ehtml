@@ -23,7 +23,7 @@ function payer(payment: PaymentWithCustomer): string {
   recordLink: ((id: string) => string) | null = null,
 )>
   <Empty e:if={payments.length === 0} variant="outline" class="flex-none"
-         title="No payments yet." description="A payment appears here when the payment vendor reports it." />
+         title="No payments yet." description="A payment appears here when the payment processor reports it." />
   <Table e:if={payments.length > 0} label="Payments" class="billing-payment-list">
     <table>
       <thead>

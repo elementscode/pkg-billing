@@ -27,8 +27,9 @@ import { CustomerList } from "../../templates/customer-list";
                 filteredDescription="Change the search.">
       <ToolbarForm slot="toolbar" label="Filter customers"
                    summary={counted(data.total, "customer", "customers")}>
-        <Input slot="search" type="search" name="q" value={data.text} aria-label="Search customers" />
-        <Button slot="actions" type="submit" variant="outline">Filter</Button>
+        <Input slot="search" type="search" name="q" value={data.text}
+               placeholder="Search customers" aria-label="Search customers" />
+        <Button type="submit" variant="outline">Filter</Button>
       </ToolbarForm>
 
       <CustomerList customers={data.customers} currency={data.currency} customerLink={links.customer} />

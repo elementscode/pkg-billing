@@ -18,7 +18,7 @@ import { Payout, RowRecord } from "../../models";
   recordLink: ((id: string) => string) | null = null,
 )>
   <Empty e:if={payouts.length === 0} variant="outline" class="flex-none"
-         title="No payouts yet." description="A payout appears here when the payment vendor sends money to the bank." />
+         title="No payouts yet." description="A payout appears here when the payment processor sends money to the bank." />
   <Table e:if={payouts.length > 0} label="Payouts" class="billing-payout-list">
     <table>
       <thead>

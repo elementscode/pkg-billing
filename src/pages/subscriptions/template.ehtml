@@ -41,9 +41,10 @@ function pageOf(data: SubscriptionsData, page: number): string {
                 filteredDescription="Change the search or the status.">
       <ToolbarForm slot="toolbar" label="Filter subscriptions"
                    summary={counted(data.total, "subscription", "subscriptions")}>
-        <Input slot="search" type="search" name="q" value={data.text} aria-label="Search subscriptions" />
+        <Input slot="search" type="search" name="q" value={data.text}
+               placeholder="Search subscriptions" aria-label="Search subscriptions" />
         <NativeSelect name="status" value={data.status} options={STATUSES} aria-label="Status" />
-        <Button slot="actions" type="submit" variant="outline">Filter</Button>
+        <Button type="submit" variant="outline">Filter</Button>
       </ToolbarForm>
 
       <SubscriptionList subscriptions={data.subscriptions} />

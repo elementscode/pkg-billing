@@ -31,14 +31,14 @@ function look(each: CustomerActivity): "success" | "warning" | "danger" | "neutr
   activity: CustomerActivity[],
 )>
   <Empty e:if={activity.length === 0} variant="outline" class="flex-none"
-         title="No payments yet." description="A payment appears here when the payment vendor reports it." />
+         title="No payments yet." description="A payment appears here when the payment processor reports it." />
   <Table e:if={activity.length > 0} label="Payments and refunds" class="billing-customer-activity">
     <table>
       <thead>
         <tr>
           <TableHead>Day</TableHead>
           <TableHead>Description</TableHead>
-          <TableHead>Kind</TableHead>
+          <TableHead>Status</TableHead>
           <TableHead align="end">Gross</TableHead>
           <TableHead align="end">Fee</TableHead>
           <TableHead align="end">Net</TableHead>

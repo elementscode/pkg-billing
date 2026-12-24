@@ -1,6 +1,7 @@
 import type { OverviewData, OverviewLinks } from "./index";
 import { Card, CardContent } from "@elements/ui/card";
 import { PageHeader } from "@elements/ui/page-header";
+import { TableFrame } from "@elements/ui/table-frame";
 import { PaymentList } from "../../templates/payment-list";
 import { RevenueChart } from "../../templates/revenue-chart";
 import { RevenueSummary } from "../../templates/revenue-summary";
@@ -14,7 +15,7 @@ import { RevenueSummary } from "../../templates/revenue-summary";
   links: OverviewLinks,
 )>
   <div class="billing-overview stack is-xl">
-    <PageHeader label="Billing" title={data.title}
+    <PageHeader title={data.title}
                 description="Recurring revenue, payments by month and the latest payments." />
 
     <RevenueSummary revenue={data.revenue} months={data.months} />
@@ -31,7 +32,10 @@ import { RevenueSummary } from "../../templates/revenue-summary";
         <a class="link-action" href={links.payments}>All payments</a>
       </div>
 
-      <PaymentList payments={data.payments} />
+      <TableFrame e:if={data.payments.length > 0}>
+        <PaymentList payments={data.payments} />
+      </TableFrame>
+      <PaymentList e:else payments={data.payments} />
     </section>
   </div>
 </Overview>
