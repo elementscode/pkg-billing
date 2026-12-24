@@ -3,6 +3,7 @@ export * from "./models";
 export { addPrice, dollarsToCents, listCatalog, saveProduct, setPriceActive } from "./catalog";
 export { RenewTestSubscriptionsJob } from "./jobs/renew-test-subscriptions";
 export { RenewalCounts, renewTestSubscriptions } from "./renewal";
+export { SampleCounts, SampleOptions, sample } from "./sample";
 export {
   cancelOwnSubscription,
   manageAtVendor,
