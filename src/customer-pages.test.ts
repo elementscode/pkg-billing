@@ -48,7 +48,7 @@ const PLANS_LINKS = {
 
 const SUBSCRIBE_LINKS = {
   plans: "/x-plans",
-  subscribe: (priceId: string) => `/x-subscribe/${priceId}`,
+  subscribe: (priceId: string, quantity: number) => `/x-subscribe/${priceId}/${quantity}`,
   signIn: (priceId: string, quantity: number) => `/x-signin/${priceId}/${quantity}`,
   testCheckout: (priceId: string, quantity: number) => `/x-test/${priceId}/${quantity}`,
   subscription: "/x-mine",
@@ -89,7 +89,12 @@ test("billing's customer pages", () => {
 
     equal(appLinks(monthly), [`/x-subscribe/${prices.month}`, `/x-subscribe/${prices.other}`]);
     equal(hrefsOf(monthly).includes("?interval=year"), true);
-    equal(monthly.includes("$50.00"), true);
+    equal(monthly.includes(">$50<"), true);
+    equal(monthly.includes("a month"), true);
+
+    // With no plan recommended, no button of the page is filled.
+    equal(monthly.includes("is-primary"), false);
+    equal(monthly.includes("Recommended"), false);
     equal(monthly.includes("Five seats"), true);
     equal(monthly.includes("Your plan"), false);
 
@@ -100,7 +105,44 @@ test("billing's customer pages", () => {
 
     // A product with no yearly price keeps its monthly one.
     equal(appLinks(yearly), [`/x-subscribe/${prices.year}`, `/x-subscribe/${prices.other}`]);
-    equal(yearly.includes("$100.00 less than twelve months"), true);
+    equal(yearly.includes("Billed once a year, $100 less than twelve months"), true);
+  });
+
+  test("the plans page writes the app's intro and unit, and the recommended plan has the one filled button", async () => {
+    const prices = catalog();
+
+    start(null);
+
+    const data = await loadPlans(asking(""), RES);
+
+    equal(data.intro, null);
+    equal(data.unit, null);
+    equal(data.recommendedProductId, null);
+
+    const page = new Plans({
+      data: {
+        ...data,
+        intro: "Priced by the seat.",
+        unit: "seat",
+        recommendedProductId: data.choices[1].productId,
+      },
+      links: PLANS_LINKS,
+    }).toHtml();
+
+    equal(page.includes("Priced by the seat."), true);
+    equal(page.includes("a seat, each month"), true);
+    equal(page.split("Recommended").length - 1, 1);
+    equal(page.split("is-primary").length - 1, 1);
+    equal(appLinks(page), [`/x-subscribe/${prices.month}`, `/x-subscribe/${prices.other}`]);
+
+    // A price with cents keeps them.
+    const odd = upsertProduct({ name: "Odd" });
+
+    upsertPrice({ productId: odd.id, amountCents: 950, interval: PriceInterval.Month });
+
+    const withCents = new Plans({ data: await loadPlans(asking(""), RES), links: PLANS_LINKS }).toHtml();
+
+    equal(withCents.includes(">$9.50<"), true);
   });
 
   test("the plans page marks the user's plan and leads to their subscription, or to nothing with a null link", async () => {
@@ -146,18 +188,29 @@ test("billing's customer pages", () => {
       links: SUBSCRIBE_LINKS,
     }).toHtml();
 
-    equal(appLinks(visitor), ["/x-plans", `/x-subscribe/${prices.year}`, `/x-signin/${prices.month}/3`]);
+    // The link to the yearly price keeps the quantity.
+    equal(appLinks(visitor), ["/x-plans", `/x-subscribe/${prices.year}/3`, `/x-signin/${prices.month}/3`]);
+    equal(visitor.includes("Pay by the year instead, $500 a year"), true);
+    equal(visitor.includes(">Plans<"), true);
     equal(visitor.includes("Sign in to subscribe"), true);
     equal(visitor.includes("Continue to payment"), false);
 
     start(U1);
 
     const user = new Subscribe({
-      data: { ...(await loadSubscribe(asking(prices.month), RES)), quantityLabel: "Seats" },
+      data: { ...(await loadSubscribe(asking(prices.month), RES)), quantityLabel: "Seats", unit: "seat" },
       links: { ...SUBSCRIBE_LINKS, plans: null },
     }).toHtml();
 
-    equal(appLinks(user), [`/x-subscribe/${prices.year}`]);
+    equal(appLinks(user), [`/x-subscribe/${prices.year}/1`]);
+    equal(user.includes("$50 a seat, each month"), true);
+
+    const named = new Subscribe({
+      data: { ...(await loadSubscribe(asking(prices.month), RES)), backText: "Pricing" },
+      links: SUBSCRIBE_LINKS,
+    }).toHtml();
+
+    equal(named.includes(">Pricing<"), true);
     equal(user.includes("Continue to payment"), true);
     equal(user.includes("Seats"), true);
 
@@ -169,7 +222,7 @@ test("billing's customer pages", () => {
     }).toHtml();
 
     equal(own.includes("This is your plan."), true);
-    equal(appLinks(own), ["/x-plans", `/x-subscribe/${prices.year}`, "/x-mine"]);
+    equal(appLinks(own), ["/x-plans", `/x-subscribe/${prices.year}/1`, "/x-mine"]);
 
     const switching = new Subscribe({
       data: await loadSubscribe(asking(prices.other), RES),
@@ -192,7 +245,8 @@ test("billing's customer pages", () => {
     }).toHtml();
 
     equal(page.includes("Test payment: no card is charged"), true);
-    equal(page.includes("$100.00"), true);
+    equal(page.includes("$100"), true);
+    equal(page.includes("$100.00"), false);
     equal(appLinks(page), [`/x-subscribe/${prices.month}/2`]);
 
     await recordTestCheckout({ userId: U1, email: null, priceId: prices.month, quantity: 2 });
@@ -237,7 +291,21 @@ test("billing's customer pages", () => {
     equal(running.includes("Cancel subscription"), true);
     equal(running.includes("Resume subscription"), false);
     equal(running.includes("Team, per month"), true);
+    equal(running.includes(">Paid<"), true);
+    equal(running.includes("$50 a month"), true);
     equal(appLinks(running), ["/x-plans"]);
+
+    const seats = new MySubscription({
+      data: {
+        ...(await loadMySubscription(asking(""), RES)),
+        plan: { ...(await loadMySubscription(asking(""), RES)).plan!, quantity: 3 },
+        quantityLabel: "Seats",
+        unit: "seat",
+      },
+      links: { plans: null },
+    }).toHtml();
+
+    equal(seats.includes("$50 a seat, each month, 3 seats"), true);
 
     await cancelSubscriptionRecord(paid.record.id, { at: "periodEnd" });
 

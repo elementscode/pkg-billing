@@ -6,8 +6,7 @@ import { DetailItem, DetailList } from "@elements/ui/detail-list";
 import { Field } from "@elements/ui/field";
 import { NumberInput } from "@elements/ui/number-input";
 import { PageHeader } from "@elements/ui/page-header";
-import { day, intervalName, money } from "../../format";
-import { PlanForSale } from "../../models";
+import { day, priced } from "../../format";
 import { manageAtVendor, startCheckout, switchPlan } from "../../subscribe";
 
 /** What the page keeps for itself: the quantity, and the state of its button. */
@@ -22,12 +21,19 @@ function count(state: SubscribeState): number {
   return state.quantity ?? 1;
 }
 
-function price(plan: PlanForSale): string {
-  return `${money(plan.amountCents, plan.currency)} ${intervalName(plan.interval)}`;
+function total(data: SubscribeData, state: SubscribeState): string {
+  return priced(data.plan.amountCents * count(state), data.plan.currency, data.plan.interval);
 }
 
-function total(data: SubscribeData, state: SubscribeState): string {
-  return `${money(data.plan.amountCents * count(state), data.plan.currency)} ${intervalName(data.plan.interval)}`;
+/* The words of the link to the product's other price: "Pay by the year instead, $2,990 a year". */
+function otherText(data: SubscribeData): string {
+  if (data.other === null) {
+    return "";
+  }
+
+  const other = priced(data.other.amountCents, data.other.currency, data.other.interval, data.unit);
+
+  return `Pay by the ${data.other.interval} instead, ${other}`;
 }
 
 /* True when the price and the quantity are the ones the user's plan has. */
@@ -133,12 +139,12 @@ async function manage(state: SubscribeState): Promise<void> {
   private state: SubscribeState = { quantity: data.quantity, busy: false, error: "" },
 )>
   <div class="billing-subscribe stack is-lg">
-    <PageHeader title={data.title} backHref={links.plans ?? ""} backText="Plans" />
+    <PageHeader title={data.title} backHref={links.plans ?? ""} backText={data.backText} />
 
     <DetailList columns={1} layout="inline" class="billing-subscribe-summary">
       <DetailItem label="Plan" value={data.plan.name} />
-      <DetailItem label="Price" value={price(data.plan)} numeric />
-      <DetailItem e:if={data.quantityLabel !== null} label={data.quantityLabel ?? ""} value={count(state)} />
+      <DetailItem label="Price" numeric
+                  value={priced(data.plan.amountCents, data.plan.currency, data.plan.interval, data.unit)} />
       <DetailItem label="Total" value={total(data, state)} numeric />
     </DetailList>
 
@@ -147,9 +153,7 @@ async function manage(state: SubscribeState): Promise<void> {
     </Field>
 
     <p e:if={data.other !== null} class="billing-subscribe-other">
-      <a href={links.subscribe(data.other?.priceId ?? "")}>
-        Pay {intervalName(data.other?.interval ?? null)} instead, {money(data.other?.amountCents ?? 0, data.other?.currency)}
-      </a>
+      <a href={links.subscribe(data.other?.priceId ?? "", count(state))}>{otherText(data)}</a>
     </p>
 
     <div class="billing-subscribe-actions">
@@ -173,7 +177,8 @@ async function manage(state: SubscribeState): Promise<void> {
         Switch plan
       </Button>
 
-      <Button e:if={data.vendorBilled} variant="primary" loading={state.busy} onclick={() => manage(state)}>
+      <Button e:if={data.vendorBilled && data.canManage} variant="primary" loading={state.busy}
+              onclick={() => manage(state)}>
         Manage billing
       </Button>
 
@@ -183,9 +188,7 @@ async function manage(state: SubscribeState): Promise<void> {
       <p e:if={data.current !== null && !data.vendorBilled && !isCurrent(data, state)} class="billing-subscribe-note">
         {switchNote(data)}
       </p>
-      <p e:if={data.vendorBilled} class="billing-subscribe-note">
-        Your plan is billed by the payment provider, and is changed there.
-      </p>
+      <p e:if={data.vendorBilled && data.vendorNote !== ""} class="billing-subscribe-note">{data.vendorNote}</p>
     </div>
 
     <p class="billing-subscribe-error" role="alert">{state.error}</p>

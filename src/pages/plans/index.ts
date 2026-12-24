@@ -7,13 +7,23 @@ import { listPlans, planOf } from "../../services";
 /**
  * What the plans page shows: each product that is sold with its price by
  * the month and by the year. title is the page's title, for the app's
- * <title>. interval is which of the two prices each row shows, and
+ * <title>. interval is which of the two prices each plan shows, and
  * bothIntervals is whether the page offers the choice. currentPriceId and
  * currentProductId are the plan the signed-in user has, and null for a
  * visitor and for a user with no plan.
+ *
+ * Three members are null from load, and an app's route sets them on what
+ * load returns. intro is a sentence or two under the heading. unit is what
+ * one of a price is, in the singular, such as "seat": the page then writes
+ * "a seat, each month" after each price. recommendedProductId is the
+ * product the page marks as recommended, whose button is the one filled
+ * button of the page.
  */
 export interface PlansData {
   title: string;
+  intro: string | null;
+  unit: string | null;
+  recommendedProductId: string | null;
   choices: PlanChoice[];
   interval: PriceInterval;
   bothIntervals: boolean;
@@ -36,7 +46,7 @@ export interface PlansLinks {
 /**
  * Loads the plans page. It is a page a visitor opens before signing in, so
  * it asks the `authorize` hook nothing. `interval=month` or `interval=year`
- * in the query chooses which price each row shows. With neither, it is the
+ * in the query chooses which price each plan shows. With neither, it is the
  * interval of the user's own plan, or by the month when a plan is sold that
  * way. It has a route's signature, so an app's route passes its own req and
  * res.
@@ -53,6 +63,9 @@ export default function load(req: Request, res: Response): PlansData {
 
   return {
     title: "Plans",
+    intro: null,
+    unit: null,
+    recommendedProductId: null,
     choices,
     interval: queryMember(req, "interval", PriceInterval) ?? plan?.interval ?? usual,
     bothIntervals: monthly && yearly,

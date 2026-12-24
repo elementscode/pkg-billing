@@ -1,5 +1,6 @@
 import { Request, Response } from "@elements/app";
-import { authorizeOwn } from "../../configure";
+import { authorizeOwn, vendorManage } from "../../configure";
+import { VENDOR_NOTE } from "../../format";
 import { CustomerActivity, Plan, isOwnRecord } from "../../models";
 import { customerFor, listCustomerActivity, planOf } from "../../services";
 
@@ -21,7 +22,25 @@ export interface MySubscriptionData {
   title: string;
   plan: Plan | null;
   vendorBilled: boolean;
+
+  /**
+   * Whether the `manageUrl` hook has an address for the user, asked when
+   * the page loads. The page draws the Manage billing button only then.
+   */
+  canManage: boolean;
+
+  /**
+   * What the page says about a plan a vendor bills. An app's route sets
+   * other words, such as who to write to, or "" for no line.
+   */
+  vendorNote: string;
   quantityLabel: string | null;
+
+  /**
+   * What one of the price is, in the singular, such as "seat". null from
+   * load. With it the page writes "a seat, each month" after the price.
+   */
+  unit: string | null;
   payments: CustomerActivity[];
 }
 
@@ -49,11 +68,16 @@ export default function load(req: Request, res: Response): MySubscriptionData {
   const plan = planOf(userId);
   const customer = customerFor(userId);
 
+  const vendorBilled = plan !== null && !isOwnRecord(plan.vendor);
+
   return {
     title: "Subscription",
     plan,
-    vendorBilled: plan !== null && !isOwnRecord(plan.vendor),
+    vendorBilled,
+    canManage: vendorBilled && vendorManage(userId) !== null,
+    vendorNote: VENDOR_NOTE,
     quantityLabel: null,
+    unit: null,
     payments: customer ? listCustomerActivity(customer.id, PAYMENTS_SHOWN) : [],
   };
 }

@@ -3,17 +3,13 @@ import type { TestCheckoutData, TestCheckoutLinks } from "./index";
 import { redirect } from "@elements/app";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { DetailItem, DetailList } from "@elements/ui/detail-list";
-import { intervalName, money } from "../../format";
+import { price, priced } from "../../format";
 import { payTestCheckout } from "../../subscribe";
 
 /** The state of the Pay button, and why it was refused or "". */
 interface PayState {
   busy: boolean;
   error: string;
-}
-
-function price(data: TestCheckoutData): string {
-  return `${money(data.plan.amountCents, data.plan.currency)} ${intervalName(data.plan.interval)}`;
 }
 
 /* Records the test payment, then leaves for the page the app named. The
@@ -60,9 +56,11 @@ async function pay(data: TestCheckoutData, links: TestCheckoutLinks, state: PayS
 
       <DetailList columns={1} layout="inline">
         <DetailItem label="Plan" value={data.plan.name} />
-        <DetailItem label="Price" value={price(data)} numeric />
-        <DetailItem e:if={data.quantity !== 1} label="Quantity" value={data.quantity} />
-        <DetailItem label="Total today" value={money(data.totalCents, data.plan.currency)} numeric />
+        <DetailItem label="Price" numeric
+                    value={priced(data.plan.amountCents, data.plan.currency, data.plan.interval, data.unit)} />
+        <DetailItem e:if={data.quantity !== 1 || data.quantityLabel !== null}
+                    label={data.quantityLabel ?? "Quantity"} value={data.quantity} />
+        <DetailItem label="Total today" value={price(data.totalCents, data.plan.currency)} numeric />
       </DetailList>
 
       <p e:if={data.subscribed} class="billing-test-checkout-note">You already have a plan, so there is nothing to pay.</p>
@@ -70,7 +68,7 @@ async function pay(data: TestCheckoutData, links: TestCheckoutLinks, state: PayS
       <div class="billing-test-checkout-actions">
         <Button e:if={!data.subscribed} variant="primary" block loading={state.busy}
                 onclick={() => pay(data, links, state)}>
-          Pay {money(data.totalCents, data.plan.currency)}
+          Pay {price(data.totalCents, data.plan.currency)}
         </Button>
         <ButtonLink e:if={data.subscribed} variant="primary" block href={links.paid}>View subscription</ButtonLink>
         <ButtonLink e:if={!data.subscribed} variant="ghost" block

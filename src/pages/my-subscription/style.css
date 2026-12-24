@@ -19,13 +19,69 @@
     color: var(--danger-ink);
   }
 
-  /* A payment keeps what it was for and its amount on one line at phone width. */
+  /* The sentence about a plan a vendor bills, on the buttons' line. */
+  .billing-my-subscription-note {
+    align-self: center;
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+  }
+
+  /* The payments are the rows of one list, with a hairline over each row
+     and under the last. */
+  .billing-my-subscription-payments {
+    margin: 0;
+    padding: 0;
+    border-bottom: 1px solid var(--rule);
+    list-style: none;
+    font-size: var(--text-sm);
+  }
+
+  /* One payment on one line: its day, what it was for, what became of it,
+     and its amount at the row's end. The day, the status and the amount
+     keep the same width in every row, so they line up down the list. */
   .billing-my-subscription-payment {
-    --item-content-min: 7rem;
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr) 8rem 6rem;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-4);
+    padding-block: var(--space-3);
+    border-top: 1px solid var(--rule);
+  }
+
+  .billing-my-subscription-day,
+  .billing-my-subscription-status {
+    color: var(--ink-soft);
   }
 
   .billing-my-subscription-amount {
     font-variant-numeric: tabular-nums;
+    text-align: end;
     white-space: nowrap;
+  }
+
+  /* On a phone a payment is two lines: its day and its amount, then what
+     it was for and what became of it. */
+  @media (max-width: 34rem) {
+    .billing-my-subscription-payment {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .billing-my-subscription-day {
+      order: 1;
+    }
+
+    .billing-my-subscription-amount {
+      order: 2;
+    }
+
+    .billing-my-subscription-for {
+      order: 3;
+    }
+
+    .billing-my-subscription-status {
+      order: 4;
+      text-align: end;
+    }
   }
 }

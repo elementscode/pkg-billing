@@ -10,12 +10,16 @@ import { testCheckoutOpen } from "../../test-checkout";
  * about to pay with no card. title is the page's title, for the app's
  * <title>. plan is the price that was chosen and quantity is how many.
  * totalCents is what Pay records as paid. subscribed is whether the user
- * already has a plan: the page then has no Pay button.
+ * already has a plan: the page then has no Pay button. quantityLabel and
+ * unit are null from load, and an app that sells by the seat sets them as
+ * it does on the subscribe page: "Seats" and "seat".
  */
 export interface TestCheckoutData {
   title: string;
   plan: PlanForSale;
   quantity: number;
+  quantityLabel: string | null;
+  unit: string | null;
   totalCents: number;
   subscribed: boolean;
 }
@@ -56,6 +60,8 @@ export default function load(req: Request, res: Response): TestCheckoutData {
     title: "Test Payment",
     plan,
     quantity,
+    quantityLabel: null,
+    unit: null,
     totalCents: plan.amountCents * quantity,
     subscribed: planOf(userId) !== null,
   };

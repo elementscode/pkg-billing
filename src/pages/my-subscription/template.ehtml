@@ -11,9 +11,8 @@ import { Badge } from "@elements/ui/badge";
 import { Button, ButtonLink } from "@elements/ui/button";
 import { DetailItem, DetailList } from "@elements/ui/detail-list";
 import { Empty, EmptyContent } from "@elements/ui/empty";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@elements/ui/item";
 import { PageHeader } from "@elements/ui/page-header";
-import { StatusLook, day, intervalName, money, statusLook, statusName } from "../../format";
+import { StatusLook, day, price, priced, statusLook, statusName } from "../../format";
 import { ActivityKind, CustomerActivity, PaymentState, Plan, SubscriptionStatus } from "../../models";
 import { cancelOwnSubscription, manageAtVendor, resumeOwnSubscription } from "../../subscribe";
 
@@ -24,8 +23,17 @@ interface SubscriptionState {
   error: string;
 }
 
-function price(plan: Plan): string {
-  return `${money(plan.amountCents, plan.currency)} ${intervalName(plan.interval)}`;
+/* The plan's price, and for more than one how many: "$299 a seat, each month, 3 seats". */
+function planPrice(data: MySubscriptionData, plan: Plan): string {
+  const one = priced(plan.amountCents, plan.currency, plan.interval, data.unit);
+
+  if (plan.quantity === 1) {
+    return one;
+  }
+
+  const counted = data.quantityLabel === null ? `${plan.quantity} of them` : `${plan.quantity} ${data.quantityLabel.toLowerCase()}`;
+
+  return `${one}, ${counted}`;
 }
 
 /* The plan's state in a word or two. A plan the user asked to cancel is
@@ -65,19 +73,17 @@ function cancelNote(plan: Plan | null): string {
   return `Your plan runs until ${nextDay(plan)} and is not renewed. You can resume it before then.`;
 }
 
-/* A payment's amount, with what became of it when it was refunded. */
-function paid(activity: CustomerActivity): string {
-  const amount = money(activity.grossCents, activity.currency);
-
+/* What became of a payment, in a word or two. */
+function paymentStatus(activity: CustomerActivity): string {
   if (activity.kind === ActivityKind.Refund) {
-    return `${amount} refund`;
+    return "Refund";
   }
 
   if (activity.state === PaymentState.Refunded) {
-    return `${amount} refunded`;
+    return "Refunded";
   }
 
-  return activity.state === PaymentState.PartiallyRefunded ? `${amount} partly refunded` : amount;
+  return activity.state === PaymentState.PartiallyRefunded ? "Partly refunded" : "Paid";
 }
 
 /* Cancels at the period's end. The dialog stays open while the server
@@ -175,20 +181,22 @@ async function manage(state: SubscriptionState): Promise<void> {
     <section e:if={data.plan !== null} class="stack is-lg">
       <DetailList columns={3}>
         <DetailItem label="Plan" value={data.plan?.productName} />
-        <DetailItem label="Price" value={data.plan ? price(data.plan) : ""} numeric />
+        <DetailItem label="Price" value={data.plan ? planPrice(data, data.plan) : ""} numeric />
         <DetailItem label="Status">
           <Badge variant={data.plan ? look(data.plan) : "neutral"}>{data.plan ? status(data.plan) : ""}</Badge>
         </DetailItem>
         <DetailItem label={data.plan ? nextLabel(data.plan) : ""} value={data.plan ? nextDay(data.plan) : ""} />
-        <DetailItem e:if={data.quantityLabel !== null || data.plan?.quantity !== 1}
-                    label={data.quantityLabel ?? "Quantity"} value={data.plan?.quantity} />
       </DetailList>
 
       <div class="billing-my-subscription-actions">
-        <Button e:if={data.vendorBilled} variant="primary" class="billing-my-subscription-main"
+        <Button e:if={data.vendorBilled && data.canManage} variant="primary" class="billing-my-subscription-main"
                 loading={state.busy} onclick={() => manage(state)}>
           Manage billing
         </Button>
+
+        <p e:if={data.vendorBilled && data.vendorNote !== ""} class="billing-my-subscription-note">
+          {data.vendorNote}
+        </p>
 
         <ButtonLink e:if={!data.vendorBilled && links.plans !== null} href={links.plans ?? ""} variant="outline">
           Switch plan
@@ -210,17 +218,14 @@ async function manage(state: SubscriptionState): Promise<void> {
 
     <section e:if={data.payments.length > 0} class="stack is-md">
       <h2>Payments</h2>
-      <ItemGroup label="Payments" gap>
-        <Item e:for={payment of data.payments} variant="outline" size="sm" class="billing-my-subscription-payment">
-          <ItemContent>
-            <ItemTitle>{payment.description ?? "Payment"}</ItemTitle>
-            <ItemDescription>{day(payment.occurredAt)}</ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <span class="billing-my-subscription-amount">{paid(payment)}</span>
-          </ItemActions>
-        </Item>
-      </ItemGroup>
+      <ul class="billing-my-subscription-payments">
+        <li e:for={payment of data.payments} class="billing-my-subscription-payment">
+          <span class="billing-my-subscription-day">{day(payment.occurredAt)}</span>
+          <span class="billing-my-subscription-for">{payment.description ?? "Payment"}</span>
+          <span class="billing-my-subscription-status">{paymentStatus(payment)}</span>
+          <span class="billing-my-subscription-amount">{price(payment.grossCents, payment.currency)}</span>
+        </li>
+      </ul>
     </section>
 
     <AlertDialog open={state.confirmOpen} title={`Cancel ${data.plan?.productName ?? "subscription"}?`}

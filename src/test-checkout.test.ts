@@ -14,6 +14,7 @@ import {
   planChoices,
 } from "./models";
 import loadMySubscription from "./pages/my-subscription";
+import { MySubscription } from "./pages/my-subscription/template";
 import loadSubscribe from "./pages/subscribe";
 import loadTestCheckout from "./pages/test-checkout";
 import {
@@ -430,9 +431,33 @@ test("the test checkout and a customer's own subscription", () => {
     equal((await loadSubscribe(asking(prices.other), RES)).vendorBilled, true);
     equal(await manageAtVendor(), null);
 
+    // With no address to go to, the pages draw no button and say who manages the plan.
+    const mine = await loadMySubscription(asking(""), RES);
+    const dead = new MySubscription({ data: mine, links: { plans: null } }).toHtml();
+
+    equal(mine.canManage, false);
+    equal(dead.includes("Manage billing"), false);
+    equal(dead.includes("Cancel subscription"), false);
+    equal(dead.includes("This plan is managed by the payment provider."), true);
+
+    const written = new MySubscription({
+      data: { ...mine, vendorNote: "Write to billing@example.com to change your plan." },
+      links: { plans: null },
+    }).toHtml();
+
+    equal(written.includes("Write to billing@example.com to change your plan."), true);
+    equal(written.includes("managed by the payment provider"), false);
+    equal((await loadSubscribe(asking(prices.other), RES)).canManage, false);
+
     configure({}, { ...noVendor(), manageUrl: async (userId) => `https://pay.example/portal/${userId}` });
 
     equal(await manageAtVendor(), `https://pay.example/portal/${U1}`);
+
+    const managed = await loadMySubscription(asking(""), RES);
+
+    equal(managed.canManage, true);
+    equal(new MySubscription({ data: managed, links: { plans: null } }).toHtml().includes("Manage billing"), true);
+    equal((await loadSubscribe(asking(prices.other), RES)).canManage, true);
   });
 
   test("a guard that gives the staff actions to nobody still lets a customer cancel their own plan", async () => {

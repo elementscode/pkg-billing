@@ -1,5 +1,6 @@
 import { NotFoundError, Request, Response } from "@elements/app";
-import { authorize, currentUser } from "../../configure";
+import { authorize, currentUser, vendorManage } from "../../configure";
+import { VENDOR_NOTE } from "../../format";
 import { BillingAction, Plan, PlanForSale, isOwnRecord } from "../../models";
 import { queryValue } from "../../query";
 import { findPlanForSale, listPlans, planOf, quantityOf } from "../../services";
@@ -28,6 +29,27 @@ export interface SubscribeData {
   quantityLabel: string | null;
   current: Plan | null;
   vendorBilled: boolean;
+
+  /**
+   * Whether the `manageUrl` hook has an address for the user, asked when
+   * the page loads. The page draws the Manage billing button only then.
+   */
+  canManage: boolean;
+
+  /**
+   * What the page says about a plan a vendor bills. An app's route sets
+   * other words, such as who to write to, or "" for no line.
+   */
+  vendorNote: string;
+
+  /** The words of the link back to `links.plans`. "Plans" from load. */
+  backText: string;
+
+  /**
+   * What one of the price is, in the singular, such as "seat". null from
+   * load. With it the page writes "a seat, each month" after the price.
+   */
+  unit: string | null;
 }
 
 /**
@@ -41,7 +63,7 @@ export interface SubscribeData {
  */
 export interface SubscribeLinks {
   plans: string | null;
-  subscribe: (priceId: string) => string;
+  subscribe: (priceId: string, quantity: number) => string;
   signIn: (priceId: string, quantity: number) => string;
   testCheckout: (priceId: string, quantity: number) => string;
   subscription: string;
@@ -77,6 +99,8 @@ export default function load(req: Request, res: Response): SubscribeData {
     return each.productId === plan.productId && each.interval !== plan.interval;
   });
 
+  const vendorBilled = current !== null && !isOwnRecord(current.vendor);
+
   return {
     title: current ? "Switch Plan" : "Subscribe",
     signedIn: userId !== null,
@@ -85,6 +109,10 @@ export default function load(req: Request, res: Response): SubscribeData {
     quantity: quantityOf(queryValue(req, "quantity")),
     quantityLabel: null,
     current,
-    vendorBilled: current !== null && !isOwnRecord(current.vendor),
+    vendorBilled,
+    canManage: vendorBilled && userId !== null && vendorManage(userId) !== null,
+    vendorNote: VENDOR_NOTE,
+    backText: "Plans",
+    unit: null,
   };
 }

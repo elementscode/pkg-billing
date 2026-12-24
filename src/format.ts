@@ -17,6 +17,52 @@ export function money(cents: number, currency: string = "USD"): string {
   return formatter.format(cents / 100);
 }
 
+/**
+ * What the subscribe and subscription pages say about a plan a vendor
+ * bills, unless the app's route sets other words, such as who to write to.
+ */
+export const VENDOR_NOTE = "This plan is managed by the payment provider.";
+
+const wholeFormatters =new Map<string, Intl.NumberFormat>();
+
+/**
+ * A price as a customer reads it, with no cents when it has none: "$99",
+ * and "$99.50" for an amount with cents.
+ */
+export function price(cents: number, currency: string = "USD"): string {
+  if (cents % 100 !== 0) {
+    return money(cents, currency);
+  }
+
+  const code = currency || "USD";
+  let formatter = wholeFormatters.get(code);
+
+  if (!formatter) {
+    formatter = new Intl.NumberFormat("en-US", { style: "currency", currency: code, maximumFractionDigits: 0 });
+    wholeFormatters.set(code, formatter);
+  }
+
+  return formatter.format(cents / 100);
+}
+
+/**
+ * What a price is for and how often it is charged, as the words after the
+ * amount: "a month", and "a seat, each month" for a price sold by a unit
+ * such as "seat".
+ */
+export function priceUnit(interval: PriceInterval | null, unit: string | null = null): string {
+  if (!interval) {
+    return unit ? `a ${unit}` : "once";
+  }
+
+  return unit ? `a ${unit}, each ${interval}` : `a ${interval}`;
+}
+
+/** A price with its unit: "$99 a month", "$299 a seat, each month". */
+export function priced(cents: number, currency: string, interval: PriceInterval | null, unit: string | null = null): string {
+  return `${price(cents, currency)} ${priceUnit(interval, unit)}`;
+}
+
 /* A time is shown as its UTC day, so the server and the browser write the
    same text wherever they are. */
 const MEDIUM_DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeZone: "UTC" };

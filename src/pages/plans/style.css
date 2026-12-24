@@ -3,98 +3,118 @@
 /* Rules go in the templates layer, so an app's overrides layer restyles
    them without editing the package. Only @elements/ui tokens are used. */
 @layer templates {
-  /* The two choices of interval, side by side at the end of the header. */
+  /* The two choices of interval, side by side under the heading. */
   .billing-plans-intervals {
     display: flex;
     gap: var(--space-1);
   }
 
-  /* The plans are the rows of one list, with a hairline over each row and
-     under the last. */
-  .billing-plans-rows {
-    margin: 0;
-    padding: 0;
-    border-bottom: 1px solid var(--rule);
-    list-style: none;
+  /* The plans are the columns of one table: one frame, with a hairline
+     between two columns. The frame is as wide as its columns need, so one
+     plan or two do not stretch across the page. On a narrow page the
+     columns are one under another, and the same hairline is between two
+     rows. */
+  .billing-plans-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+    align-items: stretch;
+    max-width: calc(var(--billing-plans-count) * 24rem);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
   }
 
-  /* One plan: what it is, then its price, then its button. The price and
-     the button keep their width, so they line up down the list. */
-  .billing-plans-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 16rem 9rem;
-    align-items: start;
-    gap: var(--space-4) var(--space-8);
-    padding-block: var(--space-6);
-    border-top: 1px solid var(--rule);
+  .billing-plans-plan {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    padding: var(--space-8) var(--space-6);
+    box-shadow: 1px 0 0 var(--rule), 0 1px 0 var(--rule);
+  }
+
+  /* The name, with the words that mark the plan at the end of its line. */
+  .billing-plans-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
   }
 
   .billing-plans-name {
     margin: 0;
-    font-size: var(--text-lg);
+    font-size: var(--text-xl);
   }
 
-  .billing-plans-description {
-    max-width: 34em;
-    margin: var(--space-1) 0 0;
-    color: var(--ink-soft);
-  }
-
-  .billing-plans-features {
-    margin: var(--space-3) 0 0;
-    padding-inline-start: var(--space-5);
+  .billing-plans-marker {
     color: var(--ink-soft);
     font-size: var(--text-sm);
+    white-space: nowrap;
   }
 
+  /* Two lines are held, so the prices of plans with a short and a long
+     description are on one line across the columns. */
+  .billing-plans-description {
+    min-height: calc(2 * var(--leading-body) * 1em);
+    margin: var(--space-2) 0 0;
+    color: var(--ink-soft);
+  }
+
+  /* The amount, with what it is for on the line under it, so a long
+     amount and a short one take the same height in every column. */
   .billing-plans-price {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 var(--space-2);
+    flex-direction: column;
+    gap: var(--space-2);
     margin: 0;
   }
 
   .billing-plans-amount {
-    font-size: var(--text-2xl);
+    font-size: var(--text-4xl);
     font-weight: var(--weight-semibold);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.03em;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
   }
 
-  .billing-plans-unit {
+  .billing-plans-unit,
+  .billing-plans-terms {
     color: var(--ink-soft);
     font-size: var(--text-sm);
   }
 
-  /* What a year saves takes a line of its own under the price. The line is
-     held when it is empty, so every row is the same height in both
-     intervals. */
-  .billing-plans-saving {
-    flex-basis: 100%;
-    min-height: calc(var(--leading-body) * 1em);
-    color: var(--ink-soft);
-    font-size: var(--text-sm);
+  /* Two lines are held, because a yearly price has terms that wrap and a
+     monthly one has none: the buttons under them stay where they are in
+     both intervals. */
+  .billing-plans-terms {
+    min-height: calc(2 * var(--leading-body) * 1em);
+    margin: var(--space-1) 0 0;
   }
 
-  /* The button at the row's end, with "Your plan" over it for the plan the
-     user has. */
+  /* The button's line is held for the user's own plan in an app that
+     routes no subscription page, which has no button. */
   .billing-plans-action {
+    min-height: var(--control-h, 2.5rem);
+  }
+
+  .billing-plans-features {
     display: flex;
     flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-2);
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-6) 0 0;
+    border-top: 1px solid var(--rule);
+    list-style: none;
   }
 
-  .billing-plans-yours {
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
+  .billing-plans-features li {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-3);
+    align-items: start;
   }
 
-  /* On a phone the three parts of a row are one under another. */
-  @media (max-width: 44rem) {
-    .billing-plans-row {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  .billing-plans-features .icon {
+    margin-top: 0.2em;
+    color: var(--ink-soft);
   }
 }
