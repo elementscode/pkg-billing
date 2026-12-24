@@ -4,6 +4,10 @@ Billing records for an Elements app: products, prices, customers,
 subscriptions, payments, refunds and payouts, with seven pages that list
 them. Money is an integer number of cents.
 
+Billing bills nothing by itself. It records the rows it is given: it takes
+no card, renews no subscription and calls no vendor. A vendor package such
+as `@elements/billing-stripe` takes the payments and writes the rows.
+
 ## Integration
 
 ### Install
@@ -11,10 +15,6 @@ them. Money is an integer number of cents.
 ```bash Terminal
 elements install @elements/billing
 ```
-
-Billing bills nothing by itself. It records the rows it is given: it takes
-no card, renews no subscription and calls no vendor. A vendor package such
-as `@elements/billing-stripe` takes the payments and writes the rows.
 
 ### Config Keys
 
@@ -110,10 +110,10 @@ link written `null` is drawn as text.
 
 | Folder | Path | `links` |
 |---|---|---|
-| `payments` | `/billing/payments` | `{ record: null }` |
+| `payments` | `/billing/payments` | `{ record: null }`, or a function `(id: string) => string` |
 | `subscriptions` | `/billing/subscriptions` | none: the tag takes `{data}` alone |
 | `products` | `/billing/products` | none |
-| `payouts` | `/billing/payouts` | `{ record: null }` |
+| `payouts` | `/billing/payouts` | `{ record: null }`, or a function `(id: string) => string` |
 | `customers` | `/billing/customers` | `{ customer: null }`, or ``{ customer: (id: string) => `/billing/customers/${id}` }`` |
 | `customer` | `/billing/customers/:id` | `{ customers: "/billing/customers" }`, or `{ customers: null }` |
 
@@ -123,6 +123,10 @@ link written `null` is drawn as text.
 |---|---|---|
 | `/billing` | Billing | `sparkles` |
 | `/billing/payments` | Payments | `file-text` |
+| `/billing/subscriptions` | Subscriptions | `refresh-cw` |
+| `/billing/customers` | Customers | `user` |
+| `/billing/products` | Products | `square` |
+| `/billing/payouts` | Payouts | `arrow-right` |
 
 ### Hooks
 
@@ -244,16 +248,7 @@ Billing runs no job, so when an `endedAt` written earlier passes,
 
 `@elements/billing/pages/<folder>` exports `load`, the data type and the
 links type, and `@elements/billing/pages/<folder>/template` exports the tag.
-
-| Folder | `links` members | Menu label and icon |
-|---|---|---|
-| `overview` | `payments: string` | Billing, `sparkles` |
-| `payments` | `record: ((id: string) => string) \| null` | Payments, `file-text` |
-| `subscriptions` | none | Subscriptions, `refresh-cw` |
-| `customers` | `customer: ((id: string) => string) \| null` | Customers, `user` |
-| `customer` | `customers: string \| null` | none |
-| `products` | none | Products, `square` |
-| `payouts` | `record: ((id: string) => string) \| null` | Payouts, `arrow-right` |
+Routes lists the folders with their `links`.
 
 - The payments, subscriptions, customers and payouts pages show 25 rows a
   page. `load` reads `q`, `status` and `page` from the query.
