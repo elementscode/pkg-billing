@@ -1277,8 +1277,10 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
  * With `at: "now"` the subscription ends at once: its status is canceled
  * and endedAt is now. With `at: "periodEnd"` it keeps its status and runs
  * until the period that is paid for ends: endedAt is its
- * currentPeriodEndsAt. Both set canceledAt to now and keep a canceledAt the
- * row already has. The row is written by upsertSubscription in the same
+ * currentPeriodEndsAt, and from that moment recurringCents counts nothing
+ * for it. Its history gets no row for that end, so whoever reads the
+ * history reads the end from endedAt. Both set canceledAt to now and keep a
+ * canceledAt the row already has. The row is written by upsertSubscription in the same
  * transaction, so the history row and the `onSubscriptionChanged` and
  * `onPlanChanged` hooks are the ones of that function.
  *

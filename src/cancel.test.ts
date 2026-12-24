@@ -1,11 +1,19 @@
 import { ForbiddenError, NotFoundError, ValidationError, test, equal } from "@elements/app";
 import { configure } from "./configure";
-import { BillingAction, PlanChange, PriceInterval, Subscription, SubscriptionStatus } from "./models";
+import {
+  BillingAction,
+  PlanChange,
+  PriceInterval,
+  Subscription,
+  SubscriptionStatus,
+  recurringCents,
+} from "./models";
 import {
   cancelSubscription,
   currentPlan,
   findSubscription,
   listSubscriptionChanges,
+  listSubscriptions,
   upsertCustomer,
   upsertPrice,
   upsertProduct,
@@ -106,6 +114,28 @@ test("cancelSubscription", () => {
     equal(plans[0].previous?.canceledAt, null);
     equal(plans[0].current?.subscriptionId, subscription.id);
     equal(plans[0].current?.canceledAt?.getTime(), canceled.canceledAt?.getTime());
+  });
+
+  test("canceled at the period's end, the subscription adds to recurring revenue until that end and nothing after", async () => {
+    const subscription = await subscribed();
+    const canceled = await cancelSubscription(subscription.id, { at: "periodEnd" });
+    const endsAt = canceled.endedAt?.getTime() ?? 0;
+
+    // The row an app hands to a metrics package, with its price.
+    const row = listSubscriptions(subscription.customerId).find((each) => each.id === subscription.id);
+
+    equal(row?.status, SubscriptionStatus.Active);
+    equal(row?.endedAt?.getTime(), subscription.currentPeriodEndsAt?.getTime());
+
+    if (!row) {
+      return;
+    }
+
+    // The history has no row for the end, so endedAt is what says when the
+    // subscription stops adding to recurring revenue.
+    equal(recurringCents(row, new Date(endsAt - DAY)), 5000);
+    equal(recurringCents(row, new Date(endsAt)), 0);
+    equal(recurringCents(row, new Date(endsAt + DAY)), 0);
   });
 
   test("at once the subscription is canceled, ends now and is no plan", async () => {
