@@ -5,11 +5,12 @@ subscriptions, payments, refunds and payouts, with seven pages that list
 them for staff and four pages for a customer: the plans, subscribe, their
 subscription and a test checkout. Money is an integer number of cents.
 
-Billing takes no card and calls no vendor. With a vendor package such as
-`@elements/billing-stripe`, the vendor takes each payment and bills each
-renewal, and the package writes the rows. With no vendor, billing's test
-checkout records a subscription for which no card is charged, and a job
-renews it each period.
+Its page: https://elements.dev/packages/@elements/billing
+
+With a vendor package such as `@elements/billing-stripe`, the vendor takes
+each payment and bills each renewal, and the package writes the rows. In
+development, billing's test checkout records a subscription with one click,
+and a job renews it each period.
 
 ## Integration
 
