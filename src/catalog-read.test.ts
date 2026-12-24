@@ -27,10 +27,24 @@ test("the functions that change the catalog answer with what the products page s
 
     const team = { name: "Company", description: "", features: [], active: true };
 
-    equal(await thrownClass(() => saveProduct(team)), ForbiddenError);
-    equal(await thrownClass(() => saveProduct({ ...team, id: product.id })), ForbiddenError);
-    equal(await thrownClass(() => addPrice({ productId: product.id, amount: "1", interval: null })), ForbiddenError);
-    equal(await thrownClass(() => setPriceActive(price.id, false)), ForbiddenError);
+    // Each of the three rpcs, by name: what it throws and what it returns.
+    const calls: Record<string, () => unknown> = {
+      saveProduct: () => saveProduct(team),
+      saveProductWithId: () => saveProduct({ ...team, id: product.id }),
+      addPrice: () => addPrice({ productId: product.id, amount: "1", interval: null }),
+      setPriceActive: () => setPriceActive(price.id, false),
+    };
+
+    for (const [name, call] of Object.entries(calls)) {
+      let returned: unknown = undefined;
+
+      const thrown = await thrownClass(async () => {
+        returned = await call();
+      });
+
+      equal([name, thrown], [name, ForbiddenError]);
+      equal([name, returned], [name, undefined]);
+    }
 
     const catalog = listCatalog();
 
