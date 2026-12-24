@@ -1,6 +1,6 @@
 {
   name: "@elements/billing",
-  description: "Billing records for subscriptions and payments: products, the price of each plan, customers, subscriptions, payments, refunds and payouts, with the pages that list them.",
+  description: "Subscriptions and payments for an app. It records products, plans, customers, payments, refunds and payouts, with pages for staff and for customers.",
   keywords: ["recurring", "one-time payments", "charges", "saas", "monetization"],
   version: "0.1.0",
 
