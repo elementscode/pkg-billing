@@ -163,16 +163,20 @@ billing.configure({}, {
 
 ### Sample Data
 
-`billing.sample()` fills a development app with eight months of a
-subscription business, and gives an app that sells no plan three products,
-each with a monthly and a yearly price. Run this file once with
-`elements run tools/sample.ts`:
+`elements run app/scripts/sample.ts` runs this file, and `billing.sample()`
+writes eight months of customers, subscriptions and payments in development
+only:
 
-```ts tools/sample.ts
-import "../setup";
+```ts app/scripts/sample.ts
+import "../../setup";
 import * as billing from "@elements/billing";
 
-billing.sample().then(() => process.exit(0));
+async function main(): Promise<void> {
+  console.log(await billing.sample());
+  process.exit(0);
+}
+
+main();
 ```
 
 Everything an app must do is above. What follows is reference: read a section when you need it.
