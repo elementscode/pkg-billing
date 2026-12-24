@@ -9,9 +9,28 @@ export enum BillingAction {
   /** Add and change products, their features and their prices. */
   ManageCatalog,
 
-  /** Cancel a subscription in billing's record. */
+  /** Cancel or resume any customer's subscription in billing's record. */
   ManageSubscriptions,
+
+  /** Read and change the signed-in user's own subscription: subscribe, switch plan, cancel and resume. */
+  ManageOwnSubscription,
 }
+
+/**
+ * What the app's authorize hook is given with the action. userId is the
+ * user whose subscription the action reads or changes, which for
+ * `ManageOwnSubscription` is the answer of the app's `currentUserId` hook,
+ * and null when nobody is signed in. For every other action it is null.
+ */
+export interface BillingRequest {
+  userId: string | null;
+}
+
+/**
+ * The vendor of every subscription and payment billing's test checkout
+ * writes. No card was charged for a row with this vendor.
+ */
+export const TEST_VENDOR = "test";
 
 /**
  * Whether a product is bought once or is a subscription. It is not stored:
@@ -299,7 +318,9 @@ export interface SubscriptionWithDetails extends Subscription {
  * product. A subscription is running when it is trialing, active or pastDue
  * and has not ended. amountCents is the price of one, and quantity is how
  * many the subscription is for. canceledAt is set when the user asked to
- * cancel: the plan then runs until currentPeriodEndsAt.
+ * cancel: the plan then runs until currentPeriodEndsAt. vendor is who bills
+ * the subscription: a vendor's name, "test" for one the test checkout
+ * made, or null for one the app made itself.
  */
 export interface Plan {
   subscriptionId: string;
@@ -316,6 +337,7 @@ export interface Plan {
   trialEndsAt: Date | null;
   currentPeriodEndsAt: Date | null;
   canceledAt: Date | null;
+  vendor: string | null;
 }
 
 /**
@@ -342,6 +364,77 @@ export interface PlanForSale {
   amountCents: number;
   currency: string;
   interval: PriceInterval;
+}
+
+/**
+ * One product of the plans page with its price by the month and by the
+ * year. One of the two is null for a product sold one way only.
+ */
+export interface PlanChoice {
+  productId: string;
+  name: string;
+  description: string | null;
+  features: string[];
+  monthly: PlanForSale | null;
+  yearly: PlanForSale | null;
+}
+
+/**
+ * The products a pricing page offers from the rows of listPlans(), one for
+ * each product with its monthly and yearly price, the lowest price first.
+ */
+export function planChoices(plans: PlanForSale[]): PlanChoice[] {
+  const choices: PlanChoice[] = [];
+
+  for (const plan of plans) {
+    let choice = choices.find((each) => each.productId === plan.productId);
+
+    if (!choice) {
+      choice = {
+        productId: plan.productId,
+        name: plan.name,
+        description: plan.description,
+        features: plan.features,
+        monthly: null,
+        yearly: null,
+      };
+
+      choices.push(choice);
+    }
+
+    // The plans are in the order of their amount, so the first price of an
+    // interval is the lowest one.
+    if (plan.interval === PriceInterval.Month && choice.monthly === null) {
+      choice.monthly = plan;
+    }
+
+    if (plan.interval === PriceInterval.Year && choice.yearly === null) {
+      choice.yearly = plan;
+    }
+  }
+
+  return choices;
+}
+
+/**
+ * What the `checkout` hook is given: the user who subscribes, their email
+ * from the `currentUserEmail` hook or null, the price they chose and how
+ * many of it.
+ */
+export interface CheckoutRequest {
+  userId: string;
+  email: string | null;
+  priceId: string;
+  quantity: number;
+}
+
+/**
+ * What `startCheckout` returns. vendorUrl is the address of the payment
+ * vendor's checkout, which the `checkout` hook answered. It is null with no
+ * vendor: the subscribe page then opens billing's test checkout page.
+ */
+export interface CheckoutStart {
+  vendorUrl: string | null;
 }
 
 /**
@@ -573,6 +666,39 @@ export function isPaying(status: SubscriptionStatus): boolean {
  */
 export function isRunning(status: SubscriptionStatus): boolean {
   return isPaying(status) || status === SubscriptionStatus.Trialing;
+}
+
+/**
+ * Whether billing itself changes a subscription for its customer: one the
+ * test checkout made or the app made itself. Any other subscription is
+ * billed by its vendor and is changed there.
+ */
+export function isOwnRecord(vendor: string | null): boolean {
+  return vendor === null || vendor === TEST_VENDOR;
+}
+
+/**
+ * The end of the period that follows one ending at `from`: a month or a
+ * year later, in UTC. anchorDay is the day of the month the subscription
+ * renews on, 1 to 31. A month with fewer days ends on its last day, and the
+ * month after goes back to the anchor, so a plan started on January 31 is
+ * renewed on February 28 and then on March 31.
+ */
+export function nextPeriodEnd(from: Date, interval: PriceInterval, anchorDay: number = from.getUTCDate()): Date {
+  const months = from.getUTCMonth() + (interval === PriceInterval.Year ? 12 : 1);
+  const year = from.getUTCFullYear() + Math.floor(months / 12);
+  const month = months % 12;
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+
+  return new Date(Date.UTC(
+    year,
+    month,
+    Math.min(anchorDay, lastDay),
+    from.getUTCHours(),
+    from.getUTCMinutes(),
+    from.getUTCSeconds(),
+    from.getUTCMilliseconds(),
+  ));
 }
 
 /**

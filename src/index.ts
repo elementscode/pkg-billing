@@ -2,7 +2,19 @@ export { authorize, authorizeAsync, billingOptions, configure, BillingHooks, Bil
 export * from "./models";
 export { addPrice, dollarsToCents, listCatalog, saveProduct, setPriceActive } from "./catalog";
 export {
+  cancelOwnSubscription,
+  manageAtVendor,
+  payTestCheckout,
+  resumeOwnSubscription,
+  startCheckout,
+  switchPlan,
+} from "./subscribe";
+export { NoPaymentProviderError, recordTestCheckout, testCheckoutOpen } from "./test-checkout";
+export {
   cancelSubscription,
+  changeSubscriptionPlan,
+  findPlanForSale,
+  resumeSubscription,
   currentPlan,
   customerFor,
   customerSince,

@@ -102,7 +102,7 @@ const CUSTOMER: Sql = sql`
   vendorId
 `;
 
-const SUBSCRIPTION: Sql = sql`
+export const SUBSCRIPTION: Sql = sql`
   id,
   customerId,
   priceId,
@@ -297,7 +297,7 @@ function replaceFeatures(productId: string, features: string[]): void {
  * index. With the lock the second waits, finds the first one's row and
  * changes it. The key is the table and what names the row.
  */
-function lockRow(table: string, kind: string, key: string): void {
+export function lockRow(table: string, kind: string, key: string): void {
   db.query`
     select pg_advisory_xact_lock(hashtextextended(${`billing.${table}:${kind}:${key}`}, 0))
   `;
@@ -588,11 +588,13 @@ export function customerSince(id: string): Date {
  * Every payment and refund of a customer as one list, the newest first. A
  * refund's amounts are negative: grossCents is what went back to the
  * customer, feeCents is the part of the fee the vendor gave back, and
- * netCents is what left the bank.
+ * netCents is what left the bank. With a limit, that many.
  *
  * @server
  */
-export function listCustomerActivity(customerId: string): CustomerActivity[] {
+export function listCustomerActivity(customerId: string, limit?: number): CustomerActivity[] {
+  const most = limit ? sql`limit ${limit}` : sql``;
+
   return db.query<CustomerActivity>`
     select
       a.kind,
@@ -639,6 +641,7 @@ export function listCustomerActivity(customerId: string): CustomerActivity[] {
       where p.customerId = ${customerId}
     ) a
     order by a.occurredAt desc, a.id desc
+    ${most}
   `.all();
 }
 
@@ -891,7 +894,7 @@ function sameTime(a: Date | null, b: Date | null): boolean {
 
 /* The plan of a user: their newest running subscription with its price and
    product, or null. */
-function planOf(userId: string): Plan | null {
+export function planOf(userId: string): Plan | null {
   const plan = db.query<Plan>`
     select
       s.id as subscriptionId,
@@ -907,7 +910,8 @@ function planOf(userId: string): Plan | null {
       s.startedAt,
       s.trialEndsAt,
       s.currentPeriodEndsAt,
-      s.canceledAt
+      s.canceledAt,
+      s.vendor
     from billing.subscriptions s
     join billing.customers c on c.id = s.customerId
     join billing.prices p on p.id = s.priceId
@@ -1046,6 +1050,62 @@ export function listPlans(): PlanForSale[] {
       and p.interval is not null
     order by p.amountCents, pr.name, p.id
   `.all();
+}
+
+/* The shape of a row id. Any other text names no row, and is refused before
+   it reaches the database as a malformed id. */
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The plan of listPlans() with a price id, or undefined when the id names
+ * no price or names one that is not sold: an archived price, a price of an
+ * archived product, or a price paid once.
+ *
+ * @server
+ */
+export function findPlanForSale(priceId: string): PlanForSale | undefined {
+  if (!ID.test(priceId)) {
+    return undefined;
+  }
+
+  return db.query<PlanForSale>`
+    select
+      p.id as priceId,
+      pr.id as productId,
+      pr.name,
+      pr.description,
+      ${FEATURES},
+      p.amountCents::float8 as amountCents,
+      p.currency,
+      p.interval
+    from billing.prices p
+    join billing.products pr on pr.id = p.productId
+    where p.id = ${priceId}
+      and p.active
+      and pr.active
+      and p.interval is not null
+  `.first();
+}
+
+/* The plan with a price id, for a function that sells it. */
+function priceForSale(priceId: string): PlanForSale {
+  const plan = findPlanForSale(priceId);
+
+  if (!plan) {
+    throw new ValidationError("That price is no longer sold.");
+  }
+
+  return plan;
+}
+
+/**
+ * A quantity a customer asked for as a whole number of one or more. Text
+ * that is no such number, or nothing, is 1.
+ */
+export function quantityOf(asked: unknown): number {
+  const quantity = Math.floor(Number(asked));
+
+  return Number.isSafeInteger(quantity) && quantity >= 1 ? quantity : 1;
 }
 
 /* What a row of a subscription's history records. */
@@ -1301,22 +1361,45 @@ export async function cancelSubscription(
 ): Promise<Subscription> {
   authorize(BillingAction.ManageSubscriptions);
 
+  return await cancelSubscriptionRecord(id, options);
+}
+
+/**
+ * The subscription with an id, read inside a transaction and locked until
+ * the transaction ends, so two changes of one subscription happen one after
+ * the other: two cancels, or a cancel and a renewal. It takes the lock
+ * upsertSubscription takes for a vendor's subscription first, so a write
+ * from the vendor waits too.
+ *
+ * @server
+ */
+export function lockSubscription(id: string): Subscription {
+  const found = findSubscription(id);
+
+  if (found.vendor && found.vendorId) {
+    lockRow("subscriptions", found.vendor, found.vendorId);
+  }
+
+  return db.query<Subscription>`
+    select ${SUBSCRIPTION}
+    from billing.subscriptions
+    where id = ${id}
+    for update
+  `.firstOrThrow(new NotFoundError("No subscription has that id."));
+}
+
+/**
+ * What cancelSubscription does once the action is allowed. The customer's
+ * own cancel calls it after its own check.
+ *
+ * @server
+ */
+export async function cancelSubscriptionRecord(
+  id: string,
+  options: { at: "now" | "periodEnd" },
+): Promise<Subscription> {
   return await db.tx(async () => {
-    const found = findSubscription(id);
-
-    // The lock upsertSubscription takes for a vendor's subscription, so a
-    // write from the vendor and a cancel happen one after the other.
-    if (found.vendor && found.vendorId) {
-      lockRow("subscriptions", found.vendor, found.vendorId);
-    }
-
-    // The row is locked, so two cancels of one subscription happen one after the other.
-    const stored = db.query<Subscription>`
-      select ${SUBSCRIPTION}
-      from billing.subscriptions
-      where id = ${id}
-      for update
-    `.firstOrThrow(new NotFoundError("No subscription has that id."));
+    const stored = lockSubscription(id);
 
     if (stored.status === SubscriptionStatus.Canceled) {
       return stored;
@@ -1355,6 +1438,88 @@ export async function cancelSubscription(
       status: stored.status,
       canceledAt: stored.canceledAt ?? now,
       endedAt: stored.currentPeriodEndsAt,
+    });
+  });
+}
+
+/**
+ * Undoes a cancel at the period's end in billing's record and returns the
+ * row: canceledAt and endedAt are cleared, so the subscription renews
+ * again. It calls the app's `authorize` hook with
+ * `BillingAction.ManageSubscriptions` first. A subscription with no cancel
+ * asked for is returned as it is: nothing is written and no hook is called.
+ * One that is canceled or has ended throws a ValidationError, because a new
+ * subscription is started for it instead. No vendor is called.
+ *
+ * @server
+ */
+export async function resumeSubscription(id: string): Promise<Subscription> {
+  authorize(BillingAction.ManageSubscriptions);
+
+  return await resumeSubscriptionRecord(id);
+}
+
+/**
+ * What resumeSubscription does once the action is allowed.
+ *
+ * @server
+ */
+export async function resumeSubscriptionRecord(id: string): Promise<Subscription> {
+  return await db.tx(async () => {
+    const stored = lockSubscription(id);
+    const ended = stored.endedAt !== null && stored.endedAt.getTime() <= Date.now();
+
+    if (stored.status === SubscriptionStatus.Canceled || ended) {
+      throw new ValidationError("This subscription has ended. Start a new one from the plans.");
+    }
+
+    if (stored.canceledAt === null && stored.endedAt === null) {
+      return stored;
+    }
+
+    return await upsertSubscription({
+      id: stored.id,
+      customerId: stored.customerId,
+      status: stored.status,
+      canceledAt: null,
+      endedAt: null,
+    });
+  });
+}
+
+/**
+ * Moves a subscription to another price or quantity in billing's record
+ * and returns the row. The change takes effect at once and nothing is
+ * charged for it: the period that is paid for keeps its end, and the next
+ * renewal charges the new price. The row is written by upsertSubscription,
+ * so the history gets a row and the hooks are the ones of that function. A
+ * subscription that is canceled or has ended throws a ValidationError, and
+ * so does a price that is not sold. No vendor is called and no action is
+ * checked: the caller checks its own.
+ *
+ * @server
+ */
+export async function changeSubscriptionPlan(id: string, priceId: string, quantity: number): Promise<Subscription> {
+  const price = priceForSale(priceId);
+
+  return await db.tx(async () => {
+    const stored = lockSubscription(id);
+    const ended = stored.endedAt !== null && stored.endedAt.getTime() <= Date.now();
+
+    if (stored.status === SubscriptionStatus.Canceled || ended) {
+      throw new ValidationError("This subscription has ended. Start a new one from the plans.");
+    }
+
+    if (stored.priceId === price.priceId && stored.quantity === quantity) {
+      return stored;
+    }
+
+    return await upsertSubscription({
+      id: stored.id,
+      customerId: stored.customerId,
+      status: stored.status,
+      priceId: price.priceId,
+      quantity,
     });
   });
 }
