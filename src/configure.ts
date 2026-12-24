@@ -85,7 +85,8 @@ export interface BillingHooks {
    * action when the hook returns anything else, returns nothing or throws,
    * and when no `authorize` was passed. Every page's load function calls it
    * first with `BillingAction.Read`, the functions that change products and
-   * prices call it with `BillingAction.ManageCatalog`, and a vendor
+   * prices call it with `BillingAction.ManageCatalog`, `cancelSubscription`
+   * calls it with `BillingAction.ManageSubscriptions`, and a vendor
    * package's import calls it with `BillingAction.Import`.
    */
   authorize?: (action: BillingAction) => boolean | Promise<boolean>;

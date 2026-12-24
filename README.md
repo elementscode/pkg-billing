@@ -14,8 +14,9 @@ number of cents.
 elements install @elements/billing
 ```
 
-Billing records the rows it is given and charges nobody: it takes no card,
-renews no subscription and ends none. A vendor package such as
+Billing records the rows it is given and charges nobody: it takes no card
+and renews no subscription, and `cancelSubscription` changes billing's
+record and calls no vendor. A vendor package such as
 `@elements/billing-stripe` takes the payments and writes the rows.
 
 ### Config Keys
@@ -180,8 +181,8 @@ The saas scaffold shows this package in a full app:
 
 From `@elements/billing`. Every function has the `@server` build tag, except
 the three `@rpc` functions. `recordPayment`, `recordRefund`, `recordPayout`,
-`upsertSubscription`, `changePayoutStatus` and `currentPlan` return a
-promise. Every type is also exported from `@elements/billing/models`. In
+`upsertSubscription`, `cancelSubscription`, `changePayoutStatus` and
+`currentPlan` return a promise. Every type is also exported from `@elements/billing/models`. In
 each type below, a member marked `?` can be left out, a name that ends in
 `Id` is a string (a UUID, except `vendorId`), a name that ends in `Cents` is
 an integer and a name that ends in `At` is a `Date`.
@@ -191,6 +192,7 @@ an integer and a name that ends in `At` is a `Date`.
 | `upsertProduct(input)`, `upsertPrice(input)` | Adds a row, or changes the row with the same `id` or the same `vendor` and `vendorId`. A `ProductInput` is `{ name, description?, features?, active?, id?, vendor?, vendorId? }`, and its `features` replaces the list. A `PriceInput` is `{ productId, amountCents, interval?, currency?, active?, id?, vendor?, vendorId? }`: an `interval` left out is a price paid once, which `listPlans()` leaves out. |
 | `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. A `CustomerInput` is `{ userId?, email?, name?, id?, vendor?, vendorId? }`. A field left out keeps its value. |
 | `upsertSubscription(input)` | Adds a subscription, or changes the one with the same `id` or the same `vendor` and `vendorId`, and returns the `Subscription`. A `SubscriptionInput` is `{ customerId, status, priceId?, currentPeriodEndsAt?, startedAt?, trialEndsAt?, canceledAt?, endedAt?, quantity?, changedAt?, id?, vendor?, vendorId? }`. `status` is a `SubscriptionStatus`, `startedAt` is now and `quantity` is 1 on a new row. A field left out keeps its value, and a date passed as null is cleared. Writes a row of `billing.subscriptionChanges` when the status, price or quantity changed. It charges nobody. |
+| `cancelSubscription(id, { at })` | Cancels the subscription with that `id` in billing's record and returns the `Subscription`. It passes `BillingAction.ManageSubscriptions` to `authorize` first. `at: "now"` ends it at once: `status` is `canceled`, and `canceledAt` and `endedAt` are now. `at: "periodEnd"` keeps its status, sets `canceledAt` to now and `endedAt` to its `currentPeriodEndsAt`, and throws a `ValidationError` for a subscription with no `currentPeriodEndsAt`, which has no period to end at. A `canceledAt` the row already has is kept. The row is written by `upsertSubscription` in one `db.tx()`: `billing.subscriptionChanges` gets a row for `at: "now"`, where the status changes, and both forms call `onSubscriptionChanged` and `onPlanChanged`. A subscription that is already canceled, or already set to end at its period's end when that is asked again, is returned as it is: nothing is written and no hook is called. Throws a `NotFoundError` when no subscription has the `id`. It calls no vendor: with `@elements/billing-stripe` the user cancels in Stripe's billing portal, or the app calls Stripe, and the webhook records the subscription as Stripe reports it. |
 | `recordPayment(input)`, `recordRefund(input)`, `recordPayout(input)` | Records the row once per `vendor` and `vendorId`, calls the row's hook and returns `{ record, isNew }`. A second call with the same `vendor` and `vendorId` changes no row, calls no hook and returns the first row with `isNew: false`. No money moves. A `PaymentInput` is `{ vendor, vendorId, grossCents, subscriptionId?, customerId?, feeCents?, taxCents?, occurredAt?, currency?, description? }`: `grossCents` is what the buyer paid, tax included, `feeCents` is what the vendor kept, and a `customerId` left out is the subscription's customer. A `RefundInput` is `{ vendor, vendorId, paymentId, amountCents, occurredAt?, feeRefundedCents? }`. A `PayoutInput` is `{ vendor, vendorId, amountCents, occurredAt?, arrivalOn?, currency?, status? }`, with `arrivalOn` as `"2026-12-14"`. |
 | `changePayoutStatus(id, status)` | Changes a payout's status and returns the payout. |
 | `recordEvent(vendor, vendorId, kind)` | Marks a vendor event as handled. True the first time, false after that. |
@@ -217,18 +219,14 @@ an integer and a name that ends in `At` is a `Date`.
 | `monthlyCents(amountCents, interval, quantity?)` | The price times the quantity for a monthly price, a twelfth of that for a yearly price, 0 with no interval. |
 | `recurringCents(subscription, at?)` | `monthlyCents` of a paying subscription that has not ended at `at`, otherwise 0. `monthlyRecurringRevenue()` sums it, and it takes a row of `listSubscriptions()` or of `listSubscriptionChanges()`. |
 
-Billing has no cancel function. The app cancels with `upsertSubscription`,
-passing the subscription's `id`, `customerId` and one of these:
+The app cancels with `cancelSubscription`, in one of two forms:
 
-- At the end of the paid period: `status: SubscriptionStatus.Active`,
-  `canceledAt: new Date()` and `endedAt` set to the row's
-  `currentPeriodEndsAt`. `currentPlan` returns the plan, with `canceledAt`
-  set, until `endedAt`, and null after it.
-- At once: `status: SubscriptionStatus.Canceled` and `endedAt: new Date()`.
+- At the end of the paid period:
+  `await billing.cancelSubscription(subscription.id, { at: "periodEnd" })`.
+  `currentPlan` returns the plan, with `canceledAt` set, until `endedAt`,
+  and null after it.
+- At once: `await billing.cancelSubscription(subscription.id, { at: "now" })`.
   `currentPlan` returns null from that call on.
-
-With `@elements/billing-stripe` the user cancels in Stripe's billing portal,
-and the webhook records the subscription as Stripe reports it.
 
 Templates, each exported as `@elements/billing/templates/<folder>`:
 
@@ -324,6 +322,7 @@ argument.
 | `BillingAction.Read` | The `load` of each of the seven pages |
 | `BillingAction.Import` | `importNow` in `@elements/billing-stripe` |
 | `BillingAction.ManageCatalog` | `saveProduct`, `addPrice`, `setPriceActive`. The products page shows no form and no button to a session this action refuses. |
+| `BillingAction.ManageSubscriptions` | `cancelSubscription` |
 
 `authorize(action)` is exported for a vendor package. It throws a
 `ForbiddenError` unless the app's hook returns `true`. The other exported
@@ -381,8 +380,9 @@ is trying again. `unpaid` is open after the vendor stopped trying.
 
 ## Tests
 
-`elements test` runs `src/test.ts` and the eight `src/*.test.ts` files. They
+`elements test` runs `src/test.ts` and the nine `src/*.test.ts` files. They
 check the record, upsert and summary functions, the pages and their links,
-`currentPlan` with `onPlanChanged`, every label of each enum, every
+`currentPlan` with `onPlanChanged`, both forms of `cancelSubscription`,
+every label of each enum, every
 constraint of the schema, that only `true` from `authorize` allows, and that
 a hook that throws undoes billing's row.

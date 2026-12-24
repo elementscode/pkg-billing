@@ -2,6 +2,7 @@ export { authorize, authorizeAsync, billingOptions, configure, BillingHooks, Bil
 export * from "./models";
 export { addPrice, dollarsToCents, listCatalog, saveProduct, setPriceActive } from "./catalog";
 export {
+  cancelSubscription,
   currentPlan,
   customerFor,
   customerSince,

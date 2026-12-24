@@ -1,6 +1,7 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
-import { billingHooks, billingOptions, reportPlanChanged } from "./configure";
+import { authorize, billingHooks, billingOptions, reportPlanChanged } from "./configure";
 import {
+  BillingAction,
   Customer,
   CustomerActivity,
   CustomerFilter,
@@ -1267,6 +1268,92 @@ export async function upsertSubscription(input: SubscriptionInput): Promise<Subs
     reportPlanChanges(before);
 
     return saved;
+  });
+}
+
+/**
+ * Cancels a subscription in billing's record and returns the row. It calls
+ * the app's `authorize` hook with `BillingAction.ManageSubscriptions` first.
+ * With `at: "now"` the subscription ends at once: its status is canceled
+ * and endedAt is now. With `at: "periodEnd"` it keeps its status and runs
+ * until the period that is paid for ends: endedAt is its
+ * currentPeriodEndsAt. Both set canceledAt to now and keep a canceledAt the
+ * row already has. The row is written by upsertSubscription in the same
+ * transaction, so the history row and the `onSubscriptionChanged` and
+ * `onPlanChanged` hooks are the ones of that function.
+ *
+ * A subscription that is already canceled, or already set to end at its
+ * period's end when that is asked again, is returned as it is: nothing is
+ * written and no hook is called. `at: "periodEnd"` throws a ValidationError
+ * for a subscription with no currentPeriodEndsAt, because it has no period
+ * to end at. Throws a NotFoundError when no subscription has the id.
+ *
+ * No vendor is called. A subscription a vendor bills is canceled at the
+ * vendor, and the vendor package records it.
+ *
+ * @server
+ */
+export async function cancelSubscription(
+  id: string,
+  options: { at: "now" | "periodEnd" },
+): Promise<Subscription> {
+  authorize(BillingAction.ManageSubscriptions);
+
+  return await db.tx(async () => {
+    const found = findSubscription(id);
+
+    // The lock upsertSubscription takes for a vendor's subscription, so a
+    // write from the vendor and a cancel happen one after the other.
+    if (found.vendor && found.vendorId) {
+      lockRow("subscriptions", found.vendor, found.vendorId);
+    }
+
+    // The row is locked, so two cancels of one subscription happen one after the other.
+    const stored = db.query<Subscription>`
+      select ${SUBSCRIPTION}
+      from billing.subscriptions
+      where id = ${id}
+      for update
+    `.firstOrThrow(new NotFoundError("No subscription has that id."));
+
+    if (stored.status === SubscriptionStatus.Canceled) {
+      return stored;
+    }
+
+    const now = new Date();
+    const ended = stored.endedAt !== null && stored.endedAt.getTime() <= now.getTime();
+
+    if (options.at === "now") {
+      return await upsertSubscription({
+        id: stored.id,
+        customerId: stored.customerId,
+        status: SubscriptionStatus.Canceled,
+        canceledAt: stored.canceledAt ?? now,
+        endedAt: ended ? stored.endedAt : now,
+      });
+    }
+
+    if (ended) {
+      return stored;
+    }
+
+    if (stored.currentPeriodEndsAt === null) {
+      throw new ValidationError(
+        "A subscription with no currentPeriodEndsAt has no period to end at. Cancel it with at: \"now\".",
+      );
+    }
+
+    if (stored.canceledAt !== null && sameTime(stored.endedAt, stored.currentPeriodEndsAt)) {
+      return stored;
+    }
+
+    return await upsertSubscription({
+      id: stored.id,
+      customerId: stored.customerId,
+      status: stored.status,
+      canceledAt: stored.canceledAt ?? now,
+      endedAt: stored.currentPeriodEndsAt,
+    });
   });
 }
 

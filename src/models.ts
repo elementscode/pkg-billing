@@ -8,6 +8,9 @@ export enum BillingAction {
 
   /** Add and change products, their features and their prices. */
   ManageCatalog,
+
+  /** Cancel a subscription in billing's record. */
+  ManageSubscriptions,
 }
 
 /**
