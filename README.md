@@ -28,16 +28,39 @@ No key has to be set. `currency` defaults to `"USD"`: see Configuration.
 
 ```ts setup/packages.ts
 import { session } from "@elements/app";
+import * as auth from "@elements/auth";
 import * as billing from "@elements/billing";
+import { BillingAction, BillingRequest } from "@elements/billing/models";
+
+/** @server */
+export function authorizeBilling(action: BillingAction, about: BillingRequest): boolean {
+  switch (action) {
+    case BillingAction.Read:
+    case BillingAction.Import:
+    case BillingAction.ManageCatalog:
+    case BillingAction.ManageSubscriptions:
+      auth.requireRoles(["finance"]);
+
+      return true;
+
+    case BillingAction.ManageOwnSubscription:
+      return auth.requireUser().id === about.userId;
+
+    default:
+      return false;
+  }
+}
 
 billing.configure({}, {
-  authorize: () => session.isLoggedIn(),
+  authorize: authorizeBilling,
   currentUserId: () => (session.isLoggedIn() ? session.userId() : null),
 });
 ```
 
 `authorize` is the one required hook, and Permissions lists its actions.
-An app with no payment vendor passes no `checkout` hook. In development
+This one allows the staff actions to a user with the `finance` role of
+`@elements/auth`, and a customer's own subscription to the signed-in user
+it belongs to. An app with no payment vendor passes no `checkout` hook. In development
 its subscribe page leads to the test checkout page. On a deploy machine
 `startCheckout` throws a `NoPaymentProviderError` and the test checkout
 page is a 404.
@@ -115,18 +138,18 @@ four pages are the customer's.
 ### Hooks
 
 This file posts each payment, refund and payout billing records to
-`@elements/accounting-ledger`. The hooks a vendor package fills are in
-`@elements/billing-stripe`'s README.
+`@elements/accounting-ledger`. `authorizeBilling` is the function Setup
+shows. The hooks a vendor package fills are in `@elements/billing-stripe`'s
+README.
 
 ```ts setup/packages.ts
-import { session } from "@elements/app";
 import * as ledger from "@elements/accounting-ledger";
 import * as billing from "@elements/billing";
 
 const day = (at: Date) => at.toISOString().slice(0, 10);
 
 billing.configure({}, {
-  authorize: () => session.isLoggedIn(),
+  authorize: authorizeBilling,
   onPaid: (payment) => {
     ledger.postPayment({
       source: "billing.payment",
@@ -250,7 +273,7 @@ type has its `id` and its table's columns. A `Payment` also has
 
 | Hook | Called |
 |---|---|
-| `authorize(action: BillingAction, about: { userId: string \| null })` | Before every page's `load` and every function under Permissions. Only `true` allows, and with no hook every action is refused. An error the hook throws, such as `AuthError`, reaches the caller unchanged. `about.userId` is the signed-in user for `ManageOwnSubscription`, and null for every other action. |
+| `authorize(action: BillingAction, about: { userId: string \| null })` | Before every page's `load` and every function under Permissions. Only `true` allows, and with no hook every action is refused. An error the hook throws reaches the caller unchanged. With nobody signed in billing throws `ForbiddenError` and does not call the hook. `about.userId` is the signed-in user for `ManageOwnSubscription`, and null for every other action. |
 | `currentUserId()`, `currentUserEmail()` | By the customer pages and their functions. Each returns the signed-in user's id or email, or null. With no `currentUserId`, every visitor is signed out. The email is saved on the user's customer. |
 | `checkout({ userId, email, priceId, quantity, trialDays })` | By `startCheckout`. Returns the address of the vendor's checkout: a vendor package's checkout function is passed here, with the addresses the app builds for the vendor to return the browser to. `trialDays` is the trial the vendor starts, or null. With this hook the test checkout is closed. |
 | `manageUrl(userId)` | When the subscription or subscribe page loads for a subscription a vendor bills, and when its Manage billing button is pressed. Returns the address of the user's page at the vendor, or null. |
@@ -375,4 +398,4 @@ Schema `billing`. Every table also has `id`, `createdAt` and `updatedAt`.
 
 ## Tests
 
-`elements test` runs `src/test.ts` and the sixteen `src/*.test.ts` files.
+`elements test` runs `src/test.ts` and the seventeen `src/*.test.ts` files.
