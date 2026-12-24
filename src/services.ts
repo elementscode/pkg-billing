@@ -1,5 +1,6 @@
 import { NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
 import { authorize, billingHooks, billingOptions, reportPlanChanged } from "./configure";
+import { isEmailAddress } from "./email-address";
 import {
   BillingAction,
   Customer,
@@ -717,9 +718,16 @@ function customerNamed(input: CustomerInput): Customer | undefined {
  * has a running subscription a userId gives that user a plan, so
  * `onPlanChanged` is called in the same transaction.
  *
+ * An email is stored only when it is one address of at most 254
+ * characters, as isEmailAddress checks. Any other text is treated as an
+ * email left out, so a row never holds text a mail program or a vendor
+ * would read as two addresses.
+ *
  * @server
  */
-export function upsertCustomer(input: CustomerInput): Customer {
+export function upsertCustomer(given: CustomerInput): Customer {
+  const input = { ...given, email: isEmailAddress(given.email) ? given.email : undefined };
+
   return db.tx(() => {
     const existing = customerNamed(input);
 

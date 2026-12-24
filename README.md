@@ -219,7 +219,7 @@ string), `Cents` is an integer and `At` is a `Date`.
 |---|---|---|
 | `upsertProduct(input)` | Adds a product, or changes the one with the same `id` or the same `vendor` and `vendorId`. Input: `{ name, description?, features?, active?, trialDays?, id?, vendor?, vendorId? }`. `features` replaces the list. | the caller authorizes |
 | `upsertPrice(input)` | The same for a price. Input: `{ productId, amountCents, interval?, currency?, active?, id?, vendor?, vendorId? }`. With no `interval` the price is paid once, and `listPlans()` leaves it out. | the caller authorizes |
-| `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. Input: `{ userId?, email?, name?, id?, vendor?, vendorId? }`. A field left out keeps its value. | the caller authorizes |
+| `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. Input: `{ userId?, email?, name?, id?, vendor?, vendorId? }`. A field left out keeps its value. `email` is one address of at most 254 characters, and any other text is treated as left out. | the caller authorizes |
 | `upsertSubscription(input)` | Adds or changes a subscription, found by `id` or by `vendor` and `vendorId`, and returns the `Subscription`. Input: `{ customerId, status, priceId?, currentPeriodEndsAt?, startedAt?, trialEndsAt?, canceledAt?, endedAt?, quantity?, changedAt?, id?, vendor?, vendorId? }`. On a new row `startedAt` is now and `quantity` is 1. A field left out keeps its value, and a date passed as null is cleared. | the caller authorizes |
 | `cancelSubscription(id, { at })` | Cancels in billing's record, calls no vendor and returns the `Subscription`. `at: "now"` sets `status` to `canceled` and `canceledAt` and `endedAt` to now. `at: "periodEnd"` keeps the status, sets `canceledAt` to now and `endedAt` to `currentPeriodEndsAt`, and throws a `ValidationError` when that is null. A repeat of the same cancel writes nothing and calls no hook. | checks access itself |
 | `resumeSubscription(id)`, `changeSubscriptionPlan(id, priceId, quantity)` | Each returns the `Subscription` and calls no vendor. The first undoes a cancel at the period's end by clearing `canceledAt` and `endedAt`. The second moves the subscription to another price or quantity at once: nothing is charged, and the paid period keeps its end. Both throw a `ValidationError` for a subscription that is canceled or has ended. | `resumeSubscription` checks access itself. For `changeSubscriptionPlan` the caller authorizes. |
@@ -398,4 +398,4 @@ Schema `billing`. Every table also has `id`, `createdAt` and `updatedAt`.
 
 ## Tests
 
-`elements test` runs `src/test.ts` and the seventeen `src/*.test.ts` files.
+`elements test` runs `src/test.ts` and the eighteen `src/*.test.ts` files.
