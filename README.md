@@ -14,8 +14,9 @@ number of cents.
 elements install @elements/billing
 ```
 
-Billing records payments and starts none. A vendor package such as
-`@elements/billing-stripe` takes the payments.
+Billing records the rows it is given and charges nobody: it takes no card,
+renews no subscription and ends none. A vendor package such as
+`@elements/billing-stripe` takes the payments and writes the rows.
 
 ### Config Keys
 
@@ -35,6 +36,40 @@ billing.configure({}, {
 
 Billing allows an action only when `authorize` returns `true`. "Permissions"
 lists the actions for an app that checks a role.
+
+With no vendor package, the app records a subscription and each payment
+itself with `upsertSubscription` and `recordPayment`. `plan` is a row of
+`listPlans()`, and `vendor` with `vendorId` is a pair the app uses once.
+
+```ts app/shared/subscribe.ts
+import * as billing from "@elements/billing";
+
+/** @server */
+export async function subscribe(userId: string, email: string, plan: billing.PlanForSale) {
+  const customer = billing.upsertCustomer({ userId, email });
+  const periodEndsAt = new Date();
+
+  periodEndsAt.setMonth(periodEndsAt.getMonth() + 1);
+
+  const subscription = await billing.upsertSubscription({
+    customerId: customer.id,
+    priceId: plan.priceId,
+    status: billing.SubscriptionStatus.Active,
+    currentPeriodEndsAt: periodEndsAt,
+  });
+
+  await billing.recordPayment({
+    vendor: "app",
+    vendorId: `${subscription.id}-1`,
+    subscriptionId: subscription.id,
+    grossCents: plan.amountCents,
+  });
+}
+```
+
+No code bills the second month. A renewal is one more `recordPayment` and
+an `upsertSubscription` with the next `currentPeriodEndsAt`, called by the
+vendor package's webhook or by a job the app writes.
 
 ### Routes
 
@@ -75,36 +110,10 @@ import { Overview } from "@elements/billing/pages/overview/template";
 </html>
 ```
 
-```ts app/pages/billing/payments/index.ts
-import { Request, Response } from "@elements/app";
-import load from "@elements/billing/pages/payments";
-import html from "./template";
-
-export default function route(req: Request, res: Response) {
-  return new html({ data: load(req, res) });
-}
-```
-
-```ehtml app/pages/billing/payments/template.ehtml
-import "#app/shared/styles/page.css";
-import type { PaymentsData } from "@elements/billing/pages/payments";
-import { Payments } from "@elements/billing/pages/payments/template";
-
-<html lang="en" (
-  data: PaymentsData,
-)>
-  <head>
-    <title>{data.title}</title>
-  </head>
-  <body>
-    <Payments {data} links={{ record: null }} />
-  </body>
-</html>
-```
-
-Each of the other five pages is the same two files with the page's name,
-its tag and its data type from "Pages". A link written `null` is drawn as
-text with no link.
+The payments page is the same two files with `payments`, `PaymentsData` and
+`<Payments {data} links={{ record: null }} />`. So is each of the other five
+pages, with the page's name, its tag and its data type from "Pages". A link
+written `null` is drawn as text with no link.
 
 | Page | Route line | `links` the wrapper passes |
 |---|---|---|
@@ -167,125 +176,27 @@ The saas scaffold shows this package in a full app:
 `apps/saas/setup/packages.ts` and
 `apps/saas/app/pages/billing/customers/template.ehtml`.
 
-## Tables
-
-The tables are in the `billing` Postgres schema. Every table also has `id`,
-`createdAt` and `updatedAt`.
-
-| Table | Columns |
-|---|---|
-| `billing.products` | `name`, `description`, `active`, `vendor`, `vendorId` |
-| `billing.productFeatures` | `productId`, `position`, `text`. One row per line of a product's feature list. |
-| `billing.prices` | `productId`, `amountCents`, `currency`, `interval` (null for a price paid once), `active`, `vendor`, `vendorId` |
-| `billing.customers` | `email`, `name`, `userId`, `vendor`, `vendorId` |
-| `billing.subscriptions` | `customerId`, `priceId`, `status`, `startedAt`, `trialEndsAt`, `currentPeriodEndsAt`, `canceledAt`, `endedAt`, `quantity`, `vendor`, `vendorId` |
-| `billing.subscriptionChanges` | `subscriptionId`, `occurredAt`, `status`, `amountCents`, `interval`, `currency`, `quantity`. One row when a subscription is added and one each time its status, price or quantity changes. A row is never changed. |
-| `billing.payments` | `customerId`, `subscriptionId`, `occurredAt`, `grossCents`, `feeCents`, `taxCents`, `netCents` (generated: `grossCents - feeCents`), `currency`, `description`, `vendor`, `vendorId` |
-| `billing.refunds` | `paymentId`, `occurredAt`, `amountCents`, `feeRefundedCents`, `vendor`, `vendorId` |
-| `billing.payouts` | `occurredAt`, `arrivalOn`, `amountCents`, `currency`, `status`, `vendor`, `vendorId` |
-| `billing.events` | `vendor`, `vendorId`, `kind`. One row per vendor event that was handled. |
-
-- `vendor` is the vendor's name, such as `stripe`, and `vendorId` is the id
-  of the record at that vendor. A row the app made itself has both null. No
-  two rows of a table have the same `vendor` and `vendorId`.
-- `customers.userId` is the id of the app's user, a UUID with no foreign
-  key. The app fills it. No two customers have the same `userId`.
-- `currency` is the ISO 4217 code in capitals, such as `USD`.
-- Every foreign key has `on delete restrict`, except that a product's
-  features and a subscription's changes are deleted with their parent.
-- A payment of a subscription has the subscription's customer.
-- A payment's refunded amount and state are computed from `billing.refunds`,
-  and a product's kind from its prices. Neither is stored.
-- A subscription canceled at the end of its period has `canceledAt` set and
-  `endedAt` later.
-
-## Enums
-
-Each enum is exported from `@elements/billing` and from
-`@elements/billing/models`.
-
-| TypeScript enum | Postgres type | Labels |
-|---|---|---|
-| `PriceInterval` | `billing.priceInterval` | `month`, `year` |
-| `SubscriptionStatus` | `billing.subscriptionStatus` | `incomplete`, `trialing`, `active`, `pastDue`, `unpaid`, `paused`, `canceled` |
-| `PayoutStatus` | `billing.payoutStatus` | `pending`, `inTransit`, `paid`, `canceled`, `failed` |
-| `PaymentState` | none, computed from refunds | `succeeded`, `partiallyRefunded`, `refunded` |
-| `ProductKind` | none, computed from prices | `oneTime`, `recurring` |
-| `ActivityKind` | none, a row of `listCustomerActivity` | `payment`, `refund` |
-
-`incomplete` is a subscription whose first payment has not gone through.
-`trialing` pays nothing yet. `pastDue` has a failed payment that the vendor
-is trying again. `unpaid` is open after the vendor stopped trying.
-
-## Configuration
-
-`configure(opts?: BillingOptions, hooks?: BillingHooks): void` is called
-once, in `setup/packages.ts`.
-
-| Option | Default | Meaning |
-|---|---|---|
-| `currency` | `"USD"` | The ISO 4217 code, in capitals, of a price or payment recorded without a currency. |
-
-An app that keeps the option in `config.jsoc` writes
-`billing: { currency: "EUR" }` and passes `config.billing` as the first
-argument.
-
-## Hooks
-
-Every hook is optional and can be `async`. Billing calls each `on` hook
-inside the `db.tx()` that writes the row, so a hook that throws undoes
-billing's row too.
-
-| Hook | Called |
-|---|---|
-| `authorize(action: BillingAction)` | Before every page's `load` and every function under "Permissions". Only `true` allows. With no hook, billing refuses every action. An error the hook throws, such as `AuthError`, reaches the caller unchanged. |
-| `onPaid(payment: Payment)` | The first time a payment is recorded, with `grossCents`, `feeCents` and `netCents` set. |
-| `onRefunded(refund: Refund, payment: Payment)` | The first time a refund is recorded. |
-| `onPayout(payout: Payout)` | The first time a payout is recorded. |
-| `onPayoutChanged({ payout, previousStatus })` | When `changePayoutStatus` changes a payout's status, so an app reverses what it posted for a payout that failed. |
-| `onSubscriptionChanged(subscription: Subscription)` | When a subscription is added, and when its status, price, quantity or one of its dates changes. |
-| `onPlanChanged({ userId, previous, current })` | When the result of `currentPlan(userId)` changes. `previous` and `current` are a `Plan` or null. The app creates what the user bought when `previous` is null, and takes it away when `current` is null. Not called for a customer whose `userId` is null. |
-| `onProductSaved(product: Product)` | When the products page adds or changes a product. |
-| `onPriceSaved(price: Price)` | When the products page adds, archives or restores a price. |
-| `productUrl(product)`, `priceUrl(price)` | For each row of the products page. Returns the address of the row's page at the vendor, or null. |
-
-A user who asked to cancel keeps the plan until `currentPeriodEndsAt`.
-`onPlanChanged` is called once when the user asks, with `current.canceledAt`
-set, and again with `current` null when the subscription ends.
-
-## Permissions
-
-`BillingAction` is exported from `@elements/billing` and from
-`@elements/billing/models`.
-
-| Action | Functions that pass it to `authorize` |
-|---|---|
-| `BillingAction.Read` | The `load` of each of the seven pages |
-| `BillingAction.Import` | `importNow` in `@elements/billing-stripe` |
-| `BillingAction.ManageCatalog` | `saveProduct`, `addPrice`, `setPriceActive`. The products page shows no form and no button to a session this action refuses. |
-
-`authorize(action)` is exported for a vendor package. It throws a
-`ForbiddenError` unless the app's hook returns `true`.
-
 ## Exports
 
 From `@elements/billing`. Every function has the `@server` build tag, except
 the three `@rpc` functions. `recordPayment`, `recordRefund`, `recordPayout`,
 `upsertSubscription`, `changePayoutStatus` and `currentPlan` return a
-promise. The types of the rows and of the inputs are exported with the
-functions, and from `@elements/billing/models`.
+promise. Every type is also exported from `@elements/billing/models`. In
+each type below, a member marked `?` can be left out, a name that ends in
+`Id` is a string (a UUID, except `vendorId`), a name that ends in `Cents` is
+an integer and a name that ends in `At` is a `Date`.
 
 | Function | Result |
 |---|---|
-| `upsertProduct(input)`, `upsertPrice(input)` | Adds a row, or changes the row with the same `id` or the same `vendor` and `vendorId`. A product's `features` replaces the list. |
-| `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. A field left out keeps its value. |
-| `upsertSubscription(input)` | Adds or changes a subscription. `customerId` and `status` are required. A field left out keeps its value, and a date passed as null is cleared. Writes a row of `billing.subscriptionChanges` when the status, price or quantity changed. |
-| `recordPayment(input)`, `recordRefund(input)`, `recordPayout(input)` | Records the row once per `vendor` and `vendorId`, calls the row's hook and returns `{ record, isNew }`. A second call with the same `vendor` and `vendorId` changes no row, calls no hook and returns the first row with `isNew: false`. |
+| `upsertProduct(input)`, `upsertPrice(input)` | Adds a row, or changes the row with the same `id` or the same `vendor` and `vendorId`. A `ProductInput` is `{ name, description?, features?, active?, id?, vendor?, vendorId? }`, and its `features` replaces the list. A `PriceInput` is `{ productId, amountCents, interval?, currency?, active?, id?, vendor?, vendorId? }`: an `interval` left out is a price paid once, which `listPlans()` leaves out. |
+| `upsertCustomer(input)` | Adds or changes a customer, found by `id`, then by `vendor` and `vendorId`, then by `userId`. A `CustomerInput` is `{ userId?, email?, name?, id?, vendor?, vendorId? }`. A field left out keeps its value. |
+| `upsertSubscription(input)` | Adds a subscription, or changes the one with the same `id` or the same `vendor` and `vendorId`, and returns the `Subscription`. A `SubscriptionInput` is `{ customerId, status, priceId?, currentPeriodEndsAt?, startedAt?, trialEndsAt?, canceledAt?, endedAt?, quantity?, changedAt?, id?, vendor?, vendorId? }`. `status` is a `SubscriptionStatus`, `startedAt` is now and `quantity` is 1 on a new row. A field left out keeps its value, and a date passed as null is cleared. Writes a row of `billing.subscriptionChanges` when the status, price or quantity changed. It charges nobody. |
+| `recordPayment(input)`, `recordRefund(input)`, `recordPayout(input)` | Records the row once per `vendor` and `vendorId`, calls the row's hook and returns `{ record, isNew }`. A second call with the same `vendor` and `vendorId` changes no row, calls no hook and returns the first row with `isNew: false`. No money moves. A `PaymentInput` is `{ vendor, vendorId, grossCents, subscriptionId?, customerId?, feeCents?, taxCents?, occurredAt?, currency?, description? }`: `grossCents` is what the buyer paid, tax included, `feeCents` is what the vendor kept, and a `customerId` left out is the subscription's customer. A `RefundInput` is `{ vendor, vendorId, paymentId, amountCents, occurredAt?, feeRefundedCents? }`. A `PayoutInput` is `{ vendor, vendorId, amountCents, occurredAt?, arrivalOn?, currency?, status? }`, with `arrivalOn` as `"2026-12-14"`. |
 | `changePayoutStatus(id, status)` | Changes a payout's status and returns the payout. |
 | `recordEvent(vendor, vendorId, kind)` | Marks a vendor event as handled. True the first time, false after that. |
-| `currentPlan(userId)` | The user's running subscription with its product and price, as a `Plan`, or null. A subscription is running when its status is `trialing`, `active` or `pastDue` and `endedAt` is null or in the future. |
+| `currentPlan(userId)` | The user's running subscription with its product and price, or null. A `Plan` is `{ subscriptionId, customerId, productId, productName, priceId, amountCents, currency, interval, quantity, status, startedAt, trialEndsAt, currentPeriodEndsAt, canceledAt }`, where `interval`, `trialEndsAt`, `currentPeriodEndsAt` and `canceledAt` can be null. A subscription is running when its status is `trialing`, `active` or `pastDue` and `endedAt` is null or in the future. A subscription with no `priceId` is no plan. `currentPeriodEndsAt` is not read, so a period that ran out with no renewal is still a plan. |
 | `customerFor(userId)` | The customer of that user, or null. |
-| `listPlans()` | Every active price with an interval whose product is active, as `PlanForSale` rows for a pricing page, the lowest amount first. |
+| `listPlans()` | Every active price with an interval whose product is active, for a pricing page, the lowest amount first. A `PlanForSale` is `{ priceId, productId, name, description, features, amountCents, currency, interval }`: `name` and `description` are the product's, `description` can be null, `features` is a `string[]` and `interval` is `PriceInterval.Month` or `PriceInterval.Year`. |
 | `monthlyRecurringRevenue()` | `{ monthlyCents, subscriptions, trials, currency }` over the subscriptions priced in the `currency` option. A `trialing` subscription is counted in `trials` alone. |
 | `paymentsByMonth(months?, until?)` | One row per month, oldest first: `month`, `payments`, `grossCents`, `feeCents`, `netCents`, `refundedCents`. |
 | `customerSince(id)` | The day a customer began: the earliest of their subscriptions, their payments and the day their row was added. |
@@ -297,14 +208,27 @@ functions, and from `@elements/billing/models`.
 | `findProductByVendorId(vendor, vendorId)` and the same for price, customer, subscription, payment, refund and payout | The row, or undefined. |
 | `findCustomerByUserId(userId)` | The customer, or undefined. |
 | `billingOptions()` | The options with their defaults. |
-| `listCatalog()` | Every product as a `CatalogProduct`, with its prices and its address at the vendor. |
+| `listCatalog()` | Every product as a `CatalogProduct`: the `Product` with `url`, its address at the vendor or null, and `prices`, each a `Price` with its `url`. |
 | `saveProduct(input)` (`@rpc`) | Adds a product, or with an `id` changes it. `input` is `{ id?, name, description, features, active }`. Returns the `CatalogProduct`. |
 | `addPrice(input)` (`@rpc`) | Adds a price. `input` is `{ productId, amount, interval }`, with `amount` in dollars as typed, such as `"49.50"`. The amount of a price is never changed: archive the price and add another. |
-| `setPriceActive(priceId, active)` (`@rpc`) | Archives or restores a price. `listPlans()` leaves out an archived price. |
+| `setPriceActive(priceId, active)` (`@rpc`) | Archives or restores a price. `listPlans()` leaves out an archived price. A subscription to an archived price keeps running. |
 | `dollarsToCents(amount)` | An amount typed in dollars as an integer of cents. `"$1,200.00"` is 120000. |
 | `isPaying(status)`, `isRunning(status)` | True for `active` and `pastDue`. `isRunning` is also true for `trialing`. |
 | `monthlyCents(amountCents, interval, quantity?)` | The price times the quantity for a monthly price, a twelfth of that for a yearly price, 0 with no interval. |
 | `recurringCents(subscription, at?)` | `monthlyCents` of a paying subscription that has not ended at `at`, otherwise 0. `monthlyRecurringRevenue()` sums it, and it takes a row of `listSubscriptions()` or of `listSubscriptionChanges()`. |
+
+Billing has no cancel function. The app cancels with `upsertSubscription`,
+passing the subscription's `id`, `customerId` and one of these:
+
+- At the end of the paid period: `status: SubscriptionStatus.Active`,
+  `canceledAt: new Date()` and `endedAt` set to the row's
+  `currentPeriodEndsAt`. `currentPlan` returns the plan, with `canceledAt`
+  set, until `endedAt`, and null after it.
+- At once: `status: SubscriptionStatus.Canceled` and `endedAt: new Date()`.
+  `currentPlan` returns null from that call on.
+
+With `@elements/billing-stripe` the user cancels in Stripe's billing portal,
+and the webhook records the subscription as Stripe reports it.
 
 Templates, each exported as `@elements/billing/templates/<folder>`:
 
@@ -317,6 +241,33 @@ Templates, each exported as `@elements/billing/templates/<folder>`:
 | `product-card` | `ProductCard` | One product with its prices. |
 | `revenue-summary`, `revenue-chart` | `RevenueSummary`, `RevenueChart` | Recurring revenue with the counts of paying subscriptions and trials, and payments by month. |
 | `customer-subscriptions`, `customer-activity`, `customer-lifetime` | `CustomerSubscriptions`, `CustomerActivityList`, `CustomerLifetimeSummary` | The three parts of the customer page. |
+
+## Hooks
+
+Every hook is optional and can be `async`. Billing calls each `on` hook
+inside the `db.tx()` that writes the row, so a hook that throws undoes
+billing's row too. A `Payment`, `Refund`, `Payout`, `Subscription`,
+`Product` or `Price` has its `id` and the columns of its table under
+"Tables", with each `At` column as a `Date`. A `Payment` also has
+`refundedCents` and `state`, and a `Product` has `features` and `kind`.
+
+| Hook | Called |
+|---|---|
+| `authorize(action: BillingAction)` | Before every page's `load` and every function under "Permissions". Only `true` allows. With no hook, billing refuses every action. An error the hook throws, such as `AuthError`, reaches the caller unchanged. |
+| `onPaid(payment: Payment)` | The first time a payment is recorded, with `grossCents`, `feeCents` and `netCents` set. Billing sends no receipt. |
+| `onRefunded(refund: Refund, payment: Payment)` | The first time a refund is recorded. |
+| `onPayout(payout: Payout)` | The first time a payout is recorded. |
+| `onPayoutChanged({ payout, previousStatus })` | When `changePayoutStatus` changes a payout's status, so an app reverses what it posted for a payout that failed. |
+| `onSubscriptionChanged(subscription: Subscription)` | When a subscription is added, and when its status, price, quantity or one of its dates changes. |
+| `onPlanChanged({ userId, previous, current })` | When a write changes the result of `currentPlan(userId)`. `previous` and `current` are a `Plan` or null. The app creates what the user bought when `previous` is null, and takes it away when `current` is null. Not called for a customer whose `userId` is null. |
+| `onProductSaved(product: Product)` | When the products page adds or changes a product. |
+| `onPriceSaved(price: Price)` | When the products page adds, archives or restores a price. |
+| `productUrl(product)`, `priceUrl(price)` | For each row of the products page. Returns the address of the row's page at the vendor, or null. |
+
+`onPlanChanged` is called once when the user asks to cancel, with
+`current.canceledAt` set, and again with `current` null when a write ends
+the subscription. Billing runs no job, so when an `endedAt` written earlier
+passes, `currentPlan` returns null and no hook is called.
 
 ## Pages
 
@@ -350,12 +301,88 @@ first.
 - Every page writes `data.title` as its heading, so an app that names a
   page differently passes `{ ...load(req, res), title: "Revenue" }`.
 
+## Configuration
+
+`configure(opts?: BillingOptions, hooks?: BillingHooks): void` is called
+once, in `setup/packages.ts`.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `currency` | `"USD"` | The ISO 4217 code, in capitals, of a price or payment recorded without a currency. |
+
+An app that keeps the option in `config.jsoc` writes
+`billing: { currency: "EUR" }` and passes `config.billing` as the first
+argument.
+
+## Permissions
+
+`BillingAction` is exported from `@elements/billing` and from
+`@elements/billing/models`.
+
+| Action | Functions that pass it to `authorize` |
+|---|---|
+| `BillingAction.Read` | The `load` of each of the seven pages |
+| `BillingAction.Import` | `importNow` in `@elements/billing-stripe` |
+| `BillingAction.ManageCatalog` | `saveProduct`, `addPrice`, `setPriceActive`. The products page shows no form and no button to a session this action refuses. |
+
+`authorize(action)` is exported for a vendor package. It throws a
+`ForbiddenError` unless the app's hook returns `true`. The other exported
+functions, such as `recordPayment` and `currentPlan`, check no action: the
+code that calls one decides who may.
+
+## Tables
+
+The tables are in the `billing` Postgres schema. Every table also has `id`,
+`createdAt` and `updatedAt`.
+
+| Table | Columns |
+|---|---|
+| `billing.products` | `name`, `description`, `active`, `vendor`, `vendorId` |
+| `billing.productFeatures` | `productId`, `position`, `text`. One row per line of a product's feature list. |
+| `billing.prices` | `productId`, `amountCents`, `currency`, `interval` (null for a price paid once), `active`, `vendor`, `vendorId` |
+| `billing.customers` | `email`, `name`, `userId`, `vendor`, `vendorId` |
+| `billing.subscriptions` | `customerId`, `priceId`, `status`, `startedAt`, `trialEndsAt`, `currentPeriodEndsAt`, `canceledAt`, `endedAt`, `quantity`, `vendor`, `vendorId` |
+| `billing.subscriptionChanges` | `subscriptionId`, `occurredAt`, `status`, `amountCents`, `interval`, `currency`, `quantity`. One row when a subscription is added and one each time its status, price or quantity changes. A row is never changed. |
+| `billing.payments` | `customerId`, `subscriptionId`, `occurredAt`, `grossCents`, `feeCents`, `taxCents`, `netCents` (generated: `grossCents - feeCents`), `currency`, `description`, `vendor`, `vendorId` |
+| `billing.refunds` | `paymentId`, `occurredAt`, `amountCents`, `feeRefundedCents`, `vendor`, `vendorId` |
+| `billing.payouts` | `occurredAt`, `arrivalOn`, `amountCents`, `currency`, `status`, `vendor`, `vendorId` |
+| `billing.events` | `vendor`, `vendorId`, `kind`. One row per vendor event that was handled. |
+
+- `vendor` is the vendor's name, such as `stripe`, and `vendorId` is the id
+  of the record at that vendor. A product, price, customer or subscription
+  the app made itself has both null. A payment, refund or payout always has
+  both. No two rows of a table have the same `vendor` and `vendorId`.
+- `customers.userId` is the id of the app's user, a UUID with no foreign
+  key. The app fills it. No two customers have the same `userId`.
+- `currency` is the ISO 4217 code in capitals, such as `USD`.
+- Every foreign key has `on delete restrict`, except that a product's
+  features and a subscription's changes are deleted with their parent.
+- A payment of a subscription has the subscription's customer.
+- A payment's refunded amount and state are computed from `billing.refunds`,
+  and a product's kind from its prices. Neither is stored.
+
+## Enums
+
+Each enum is exported from `@elements/billing` and from
+`@elements/billing/models`.
+
+| TypeScript enum | Postgres type | Labels |
+|---|---|---|
+| `PriceInterval` | `billing.priceInterval` | `month`, `year` |
+| `SubscriptionStatus` | `billing.subscriptionStatus` | `incomplete`, `trialing`, `active`, `pastDue`, `unpaid`, `paused`, `canceled` |
+| `PayoutStatus` | `billing.payoutStatus` | `pending`, `inTransit`, `paid`, `canceled`, `failed` |
+| `PaymentState` | none, computed from refunds | `succeeded`, `partiallyRefunded`, `refunded` |
+| `ProductKind` | none, computed from prices | `oneTime`, `recurring` |
+| `ActivityKind` | none, a row of `listCustomerActivity` | `payment`, `refund` |
+
+`incomplete` is a subscription whose first payment has not gone through.
+`trialing` pays nothing yet. `pastDue` has a failed payment that the vendor
+is trying again. `unpaid` is open after the vendor stopped trying.
+
 ## Tests
 
-| File | Checks |
-|---|---|
-| `src/test.ts` | The record, upsert and summary functions, the pages, every label of each enum and every constraint of the schema. |
-| `src/links.test.ts` | Every link of a page comes from `links`, and each link passed as null is text with no link. |
-| `src/paging.test.ts`, `src/catalog.test.ts`, `src/plans.test.ts`, `src/history.test.ts` | The list pages, the products page's functions, `currentPlan` with `onPlanChanged`, and `billing.subscriptionChanges`. |
-| `src/authorize-async.test.ts` | An `async` `authorize` hook, and that only `true` allows. |
-| `src/rollback.test.ts`, `src/concurrent.test.ts` | A hook that throws undoes billing's row, and two upserts of one vendor record at the same moment write one row. |
+`elements test` runs `src/test.ts` and the eight `src/*.test.ts` files. They
+check the record, upsert and summary functions, the pages and their links,
+`currentPlan` with `onPlanChanged`, every label of each enum, every
+constraint of the schema, that only `true` from `authorize` allows, and that
+a hook that throws undoes billing's row.
