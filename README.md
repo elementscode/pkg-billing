@@ -1,3 +1,5 @@
+![The billing overview: monthly recurring revenue, payments this month and net after fees, a chart of payments by month, and the latest payments.](.github/billing.png)
+
 # @elements/billing
 
 Billing records for an Elements app: products, prices, customers,
@@ -5,7 +7,13 @@ subscriptions, payments, refunds and payouts, with seven pages that list
 them for staff and four pages for a customer: the plans, subscribe, their
 subscription and a test checkout. Money is an integer number of cents.
 
-Its page: https://elements.dev/packages/@elements/billing
+Install [Elements](https://elements.dev), then add this package to your app:
+
+```bash Terminal
+elements install @elements/billing
+```
+
+Or tell your agent to add `@elements/billing` to your app.
 
 With a vendor package such as `@elements/billing-stripe`, the vendor takes
 each payment and bills each renewal, and the package writes the rows. In
